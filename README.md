@@ -35,9 +35,23 @@ You can also download the installers from the same release:
 
 The helper installs Ollama, gets Gemma ready, and lets Lumi talk to it. You can remove it later.
 
-On Windows, extract the zip first (right-click, Extract All), then double-click **Install Lumi**. Windows will probably say it does not recognize the app, because the installer is not signed yet. Choose **More info**, then **Run anyway** (or **Run** if it asks "Do you want to run this file?"). Windows Security (Defender) can occasionally flag the small unsigned helper, `LumiHelper.exe`; if it does, open Windows Security, then Protection history, choose Allow, and run setup again. The installer needs Windows 10 or 11, Firefox 142 or newer, and about 10 GB of free space. It downloads Ollama (about 1.9 GB) and Gemma (about 3 GB), then offers Firefox the newest signed Lumi Focus add-on; Firefox asks before adding it. To remove it, use **Remove Lumi and Ollama** in the Start menu, then remove the add-on in `about:addons`. This installer has been tested on GitHub's Windows runner but not yet on a physical Windows PC.
+On Windows, extract the zip first (right-click, Extract All), then double-click **Install Lumi**. Windows will probably say it does not recognize the app, because the installer is not signed yet. Choose **More info**, then **Run anyway** (or **Run** if it asks "Do you want to run this file?"). Windows Security (Defender) can occasionally flag the small unsigned helper, `LumiHelper.exe`; if it does, open Windows Security, then Protection history, choose Allow, and run setup again. The installer needs Windows 10 or 11, Firefox 142 or newer, and about 10 GB of free space. It downloads Ollama (about 1.9 GB) and Gemma (about 3 GB), then offers Firefox the newest signed Lumi Focus add-on; Firefox asks before adding it. To remove it, use **Uninstall Lumi** in the Start menu, or the uninstaller below, then remove the add-on in `about:addons`. This installer has been tested on GitHub's Windows runner but not yet on a physical Windows PC.
 
 On a Mac, if you see a warning that the app can’t be checked, right-click it and choose Open, or use System Settings → Privacy & Security → Open Anyway. The Mac app is not yet signed with an Apple Developer ID.
+
+
+## Uninstall
+
+Download the uninstaller for your computer from the [same release](https://github.com/Glaferg/lumi-blocker/releases/latest):
+
+- **Mac:** `Uninstall-Lumi-mac.zip` — contains `Uninstall Lumi.app` and `Uninstall Lumi.command`
+- **Windows:** `Uninstall-Lumi-windows.zip` — extract it (right-click, Extract All), then double-click **Uninstall Lumi**
+
+The uninstaller shows what it will remove and asks before continuing. It removes Lumi's helper files, the login item or Start menu entries the installer added, Lumi's connection setting for Ollama, and the Gemma model Lumi uses (`gemma3:4b`). If Lumi installed Ollama, it will ask before removing that too. It does not touch your documents, your Firefox profile, or Cold Turkey.
+
+After it finishes, remove the Firefox add-on yourself: open `about:addons` in Firefox, find Lumi Focus, and click Remove.
+
+On a Mac, if you see a warning that the app can't be checked, right-click it and choose Open, or use System Settings → Privacy & Security → Open Anyway. On Windows, choose **More info**, then **Run anyway**, if Windows does not recognize the app.
 
 ## Recommended specs
 

@@ -45,6 +45,11 @@ mac = zipfile.ZipFile(os.path.join(d, "Install-Lumi-mac.zip"))
 assert mac.testzip() is None and "Install Lumi.app/Contents/MacOS/Install Lumi" in mac.namelist()
 win = zipfile.ZipFile(os.path.join(d, "Install-Lumi-windows.zip"))
 assert win.testzip() is None and any(x.endswith("LumiHelper.exe") for x in win.namelist())
+assert any(x.endswith("Uninstall-Lumi.ps1") for x in win.namelist())
+umac = zipfile.ZipFile(os.path.join(d, "Uninstall-Lumi-mac.zip"))
+assert umac.testzip() is None and "Uninstall Lumi.app/Contents/MacOS/Uninstall Lumi" in umac.namelist()
+uwin = zipfile.ZipFile(os.path.join(d, "Uninstall-Lumi-windows.zip"))
+assert uwin.testzip() is None and "Uninstall-Lumi.ps1" in uwin.namelist()
 print("release assets ok")
 PY3
 sha256sum "$ASSETS"/*

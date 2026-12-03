@@ -6,7 +6,8 @@
  * release that install.js points at (LUMI_RELEASES).
  *
  *   node tools/release-zip.js OUT_DIR
- * writes OUT_DIR/Install-Lumi-mac.zip and OUT_DIR/Install-Lumi-windows.zip.
+ * writes OUT_DIR/Install-Lumi-mac.zip, OUT_DIR/Install-Lumi-windows.zip,
+ * OUT_DIR/Uninstall-Lumi-mac.zip, and OUT_DIR/Uninstall-Lumi-windows.zip.
  * The Mac installer finds this Firefox's Lumi origin itself (read-only, from
  * the profile's prefs.js), so the asset is the same for every user.
  */
@@ -111,7 +112,76 @@ const ROOT = path.join(__dirname, "..");
   }
 
 
-module.exports = { crc32, zipStoreMany, zipStore, MAC_APP_FILES, buildMacZip, buildCommandText };
+
+  const UNINSTALL_MAC_APP = "Uninstall Lumi.app/Contents/";
+  const UNINSTALL_MAC_APP_FILES = [
+    { name: "Uninstall Lumi.app/", dir: true },
+    { name: UNINSTALL_MAC_APP, dir: true },
+    { name: UNINSTALL_MAC_APP + "MacOS/", dir: true },
+    { name: UNINSTALL_MAC_APP + "Resources/", dir: true },
+    { name: UNINSTALL_MAC_APP + "Info.plist", src: "installer/mac/Uninstall-Info.plist", text: true },
+    { name: UNINSTALL_MAC_APP + "PkgInfo", src: "installer/mac/PkgInfo", text: true },
+    { name: UNINSTALL_MAC_APP + "MacOS/Uninstall Lumi", src: "installer/mac/uninstall-launcher.sh", text: true, mode: 0o100755 },
+    { name: UNINSTALL_MAC_APP + "Resources/Uninstall Lumi.command", src: "installer/Uninstall Lumi.command", text: true, mode: 0o100755 },
+    { name: UNINSTALL_MAC_APP + "Resources/uninstaller-ui.js", src: "installer/mac/uninstaller-ui.js", text: true },
+    { name: UNINSTALL_MAC_APP + "Resources/Lumi.icns", src: "installer/mac/Lumi.icns" },
+    { name: UNINSTALL_MAC_APP + "Resources/lumi-active.png", src: "extension/icons/active-128.png" },
+    { name: UNINSTALL_MAC_APP + "Resources/lumi-happy.png", src: "extension/icons/happy-128.png" },
+    { name: "Uninstall Lumi.command", src: "installer/Uninstall Lumi.command", text: true, mode: 0o100755 }
+  ];
+
+  const UNINSTALL_WIN_FILES = [
+    { name: "Uninstall Lumi.cmd", src: "installer/windows/Uninstall Lumi.cmd", text: true, mode: 0o100755 },
+    { name: "Launch-Uninstall-Lumi.vbs", src: "installer/windows/Launch-Uninstall-Lumi.vbs", text: true },
+    { name: "Uninstall-Lumi.ps1", src: "installer/windows/Uninstall-Lumi.ps1", text: true }
+  ];
+
+  async function buildUninstallMacZip(getText, getBytes) {
+    const entries = [];
+    for (const f of UNINSTALL_MAC_APP_FILES) {
+      if (f.dir) entries.push({ name: f.name, mode: 0o40755 });
+      else if (f.text) entries.push({ name: f.name, data: await getText(f.src), mode: f.mode || 0o100644 });
+      else entries.push({ name: f.name, data: await getBytes(f.src), mode: 0o100644 });
+    }
+    return zipStoreMany(entries);
+  }
+
+  async function buildUninstallWinZip(getText, getBytes) {
+    const entries = [];
+    for (const f of UNINSTALL_WIN_FILES) {
+      entries.push({ name: f.name, data: f.text ? await getText(f.src) : await getBytes(f.src), mode: f.mode || 0o100644 });
+    }
+    return zipStoreMany(entries);
+  }
+
+  /* Refresh Install-Lumi-windows.zip from the vendored Windows setup folder. */
+  const WIN_INSTALL_SKIP = new Set(["Install Lumi.zip.bin", "SOURCE.json"]);
+  async function buildWinInstallEntries(getText, getBytes) {
+    const list = [
+      { name: "Install Lumi.cmd", src: "installer/windows/Install Lumi.cmd", text: true, mode: 0o100755 },
+      { name: "Launch-Lumi.vbs", src: "installer/windows/Launch-Lumi.vbs", text: true },
+      { name: "Install-Lumi.ps1", src: "installer/windows/Install-Lumi.ps1", text: true },
+      { name: "Uninstall-Lumi.ps1", src: "installer/windows/Uninstall-Lumi.ps1", text: true },
+      { name: "Uninstall Lumi.cmd", src: "installer/windows/Uninstall Lumi.cmd", text: true, mode: 0o100755 },
+      { name: "Launch-Uninstall-Lumi.vbs", src: "installer/windows/Launch-Uninstall-Lumi.vbs", text: true },
+      { name: "LumiHelper.exe", src: "installer/windows/LumiHelper.exe" }
+    ];
+    const lib = ["Addon.ps1","Animation.ps1","Firefox.ps1","Log.ps1","Messages.ps1","NativeHost.ps1","Ollama.ps1","Origins.ps1","Product.ps1","Settings.ps1","Ui.ps1","Uninstall.ps1"];
+    const share = ["bring-a-tab-back.txt","consent.txt","default-settings.json","extension-ids.json","firefox-command.json","product.json"];
+    for (const n of lib) list.push({ name: "lib/" + n, src: "installer/windows/lib/" + n, text: true });
+    for (const n of share) list.push({ name: "share/" + n, src: "installer/windows/share/" + n, text: true });
+    const entries = [];
+    for (const f of list) {
+      entries.push({ name: f.name, data: f.text ? await getText(f.src) : await getBytes(f.src), mode: f.mode || 0o100644 });
+    }
+    return entries;
+  }
+
+  async function buildWinInstallZip(getText, getBytes) {
+    return zipStoreMany(await buildWinInstallEntries(getText, getBytes));
+  }
+
+module.exports = { crc32, zipStoreMany, zipStore, MAC_APP_FILES, UNINSTALL_MAC_APP_FILES, UNINSTALL_WIN_FILES, buildMacZip, buildCommandText, buildUninstallMacZip, buildUninstallWinZip, buildWinInstallZip };
 
 if (require.main === module) {
   (async () => {
@@ -121,7 +191,11 @@ if (require.main === module) {
     const getText = async (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
     const getBytes = async (p) => new Uint8Array(fs.readFileSync(path.join(ROOT, p)));
     fs.writeFileSync(path.join(out, "Install-Lumi-mac.zip"), await buildMacZip(getText, getBytes, ""));
-    fs.copyFileSync(path.join(ROOT, "installer/windows/Install Lumi.zip.bin"), path.join(out, "Install-Lumi-windows.zip"));
-    console.log("wrote " + out + "/Install-Lumi-mac.zip and Install-Lumi-windows.zip");
+    const winInstall = await buildWinInstallZip(getText, getBytes);
+    fs.writeFileSync(path.join(out, "Install-Lumi-windows.zip"), winInstall);
+    fs.writeFileSync(path.join(ROOT, "installer/windows/Install Lumi.zip.bin"), winInstall);
+    fs.writeFileSync(path.join(out, "Uninstall-Lumi-mac.zip"), await buildUninstallMacZip(getText, getBytes));
+    fs.writeFileSync(path.join(out, "Uninstall-Lumi-windows.zip"), await buildUninstallWinZip(getText, getBytes));
+    console.log("wrote " + out + "/Install-Lumi-mac.zip, Install-Lumi-windows.zip, Uninstall-Lumi-mac.zip, and Uninstall-Lumi-windows.zip");
   })().catch((e) => { console.error(e); process.exit(1); });
 }

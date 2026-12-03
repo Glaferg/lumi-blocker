@@ -74,6 +74,12 @@ function Copy-LumiPayload {
     Copy-LumiFile -From (Join-Path (Get-LumiShareDir) 'consent.txt') -To (Join-Path $Destination 'consent.txt')
     Copy-LumiFile -From (Join-Path (Get-LumiShareDir) 'bring-a-tab-back.txt') -To (Join-Path $Destination 'bring-a-tab-back.txt')
     Copy-LumiFile -From (Join-Path (Get-LumiShareDir) 'firefox-command.json') -To (Join-Path $Destination 'firefox-command.json')
+    foreach ($name in @('Uninstall-Lumi.ps1', 'Uninstall Lumi.cmd', 'Launch-Uninstall-Lumi.vbs')) {
+        $from = Join-Path $script:LumiHome $name
+        if (Test-Path -LiteralPath $from) {
+            Copy-LumiFile -From $from -To (Join-Path $Destination $name)
+        }
+    }
 }
 
 function Save-LumiShot {
@@ -204,18 +210,33 @@ function Install-LumiShortcuts {
     $setup.WindowStyle = 7
     $setup.Description = 'Set up Lumi'
     $setup.Save()
-    $remove = $shell.CreateShortcut((Join-Path $programs 'Remove Lumi.lnk'))
-    $remove.TargetPath = $setup.TargetPath
-    $remove.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'Install-Lumi.ps1') + '" -Uninstall -InstallRoot "' + $Root + '"'
-    $remove.WorkingDirectory = $Root
-    $remove.Description = 'Remove Lumi'
-    $remove.Save()
-    $removeAll = $shell.CreateShortcut((Join-Path $programs 'Remove Lumi and Ollama.lnk'))
-    $removeAll.TargetPath = $setup.TargetPath
-    $removeAll.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'Install-Lumi.ps1') + '" -Uninstall -RemoveOllama -InstallRoot "' + $Root + '"'
-    $removeAll.WorkingDirectory = $Root
-    $removeAll.Description = 'Remove Lumi, and Ollama if Lumi installed it'
-    $removeAll.Save()
+    $uninstaller = Join-Path $Root 'Uninstall-Lumi.ps1'
+    if (Test-Path -LiteralPath $uninstaller) {
+        $uninstall = $shell.CreateShortcut((Join-Path $programs 'Uninstall Lumi.lnk'))
+        $uninstall.TargetPath = $setup.TargetPath
+        $uninstall.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File "' + $uninstaller + '" -InstallRoot "' + $Root + '"'
+        $uninstall.WorkingDirectory = $Root
+        $uninstall.WindowStyle = 7
+        $uninstall.Description = 'Remove Lumi'
+        $uninstall.Save()
+        foreach ($legacy in @('Remove Lumi.lnk', 'Remove Lumi and Ollama.lnk')) {
+            $old = Join-Path $programs $legacy
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
+        }
+    } else {
+        $remove = $shell.CreateShortcut((Join-Path $programs 'Remove Lumi.lnk'))
+        $remove.TargetPath = $setup.TargetPath
+        $remove.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'Install-Lumi.ps1') + '" -Uninstall -InstallRoot "' + $Root + '"'
+        $remove.WorkingDirectory = $Root
+        $remove.Description = 'Remove Lumi'
+        $remove.Save()
+        $removeAll = $shell.CreateShortcut((Join-Path $programs 'Remove Lumi and Ollama.lnk'))
+        $removeAll.TargetPath = $setup.TargetPath
+        $removeAll.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'Install-Lumi.ps1') + '" -Uninstall -RemoveOllama -InstallRoot "' + $Root + '"'
+        $removeAll.WorkingDirectory = $Root
+        $removeAll.Description = 'Remove Lumi, and Ollama if Lumi installed it'
+        $removeAll.Save()
+    }
 }
 
 function Invoke-LumiSetup {
@@ -227,11 +248,23 @@ function Invoke-LumiSetup {
         $InstallRoot = $script:InstallRoot
     }
     if ($Uninstall) {
+        $standalone = Join-Path $script:LumiHome 'Uninstall-Lumi.ps1'
+        if (Test-Path -LiteralPath $standalone) {
+            $childArgs = @{
+                InstallRoot = $InstallRoot
+                ResultPath = $ResultPath
+                Yes = [bool]$Silent
+                Silent = [bool]$Silent
+                RemoveOllama = [bool]$RemoveOllama
+            }
+            & $standalone @childArgs
+            return $LASTEXITCODE
+        }
         if (Test-Path -LiteralPath $InstallRoot) {
             Start-LumiLog -Path (Join-Path $InstallRoot 'logs\uninstall.log')
         }
         $code = Uninstall-LumiProduct -InstallRoot $InstallRoot -RemoveOllama:$RemoveOllama -ResultPath $ResultPath -Product $product
-        if ($code -eq 0) { Write-LumiUser 'Lumi has been removed.' }
+        if ($code -eq 0) { Write-LumiUser 'Lumi has been removed. To remove the Firefox add-on, open about:addons in Firefox, find Lumi Focus, and click Remove.' }
         else { Write-LumiUser $messages.RemoveLocked }
         return $code
     }
