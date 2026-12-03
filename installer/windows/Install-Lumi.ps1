@@ -20,6 +20,9 @@ if ($env:LUMI_SILENT -eq '1') { $Silent = $true }
 if ($env:LUMI_ACCEPT -eq '1') { $AcceptConsent = $true }
 if ($env:LUMI_ALLOW_UNSIGNED -eq '1') { $AllowUnsignedOllamaSetup = $true }
 $script:LumiHome = Split-Path -Parent $MyInvocation.MyCommand.Path
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
 . (Join-Path $script:LumiHome 'lib\Log.ps1')
 . (Join-Path $script:LumiHome 'lib\Product.ps1')
@@ -27,6 +30,7 @@ $script:LumiHome = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $script:LumiHome 'lib\Animation.ps1')
 . (Join-Path $script:LumiHome 'lib\Firefox.ps1')
 . (Join-Path $script:LumiHome 'lib\Origins.ps1')
+. (Join-Path $script:LumiHome 'lib\Addon.ps1')
 . (Join-Path $script:LumiHome 'lib\NativeHost.ps1')
 . (Join-Path $script:LumiHome 'lib\Settings.ps1')
 . (Join-Path $script:LumiHome 'lib\Ollama.ps1')
@@ -143,6 +147,7 @@ function Get-FriendlyMessage {
         'unverified' { return $Messages.Unverified }
         'setup' { return $Messages.SetupFailed }
         'model' { return $Messages.ModelFailed }
+        'space' { return $Messages.NoSpace }
         'declined' { return $Messages.Declined }
         default { return $Messages.GenericError }
     }
@@ -205,6 +210,12 @@ function Install-LumiShortcuts {
     $remove.WorkingDirectory = $Root
     $remove.Description = 'Remove Lumi'
     $remove.Save()
+    $removeAll = $shell.CreateShortcut((Join-Path $programs 'Remove Lumi and Ollama.lnk'))
+    $removeAll.TargetPath = $setup.TargetPath
+    $removeAll.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'Install-Lumi.ps1') + '" -Uninstall -RemoveOllama -InstallRoot "' + $Root + '"'
+    $removeAll.WorkingDirectory = $Root
+    $removeAll.Description = 'Remove Lumi, and Ollama if Lumi installed it'
+    $removeAll.Save()
 }
 
 function Invoke-LumiSetup {
@@ -299,7 +310,8 @@ function Invoke-LumiSetup {
         foreach ($found in @(Get-LumiExtensionIdsFromProfiles -ProfileRoot $profileRoot -ExtensionName $product.extensionName)) {
             if ($found -and -not $ids.Contains($found)) { $ids.Add($found) }
         }
-        if ($ids.Count -eq 0) { $warnings.Add($messages.ExtensionMissing) }
+        $profileIds = @(Get-LumiExtensionIdsFromProfiles -ProfileRoot $profileRoot -ExtensionName $product.extensionName)
+        $addonInstalled = ($profileIds.Count -gt 0)
         $state['extensionIds'] = $ids
 
         $helperPath = Join-Path $InstallRoot 'LumiHelper.exe'
@@ -333,6 +345,10 @@ function Invoke-LumiSetup {
             Write-LumiLog 'Ollama is already on this computer'
             if (-not $state.ContainsKey('ollamaInstalledByLumi')) { $state['ollamaInstalledByLumi'] = $false }
         } else {
+            $needGb = [double]$product.minFreeGbForOllama
+            $freeGb = Get-LumiFreeSpaceGb -Path $InstallRoot
+            Write-LumiLog ('free space ' + $freeGb + ' GB')
+            if (-not (Test-LumiEnoughSpace -FreeGb $freeGb -NeededGb $needGb)) { throw 'LUMI:space' }
             Set-LumiStep -Number 2 -Text $messages.StepOllama -Detail (Get-LumiOllamaProgressText -Bytes 0 -Dot 0) -ShotName '02-downloading-ollama'
             $setupUrl = $OllamaSetupUrl
             if (-not $setupUrl) { $setupUrl = [string]$product.ollamaSetupUrl }
@@ -341,7 +357,7 @@ function Invoke-LumiSetup {
             Save-RemoteFile -Url $setupUrl -Destination $setupPath -OnProgress {
                 param($bytes, $total)
                 $script:LumiDotTick = [int]$script:LumiDotTick + 1
-                Update-LumiStepDetail -Detail (Get-LumiOllamaProgressText -Bytes ([int64]$bytes) -Dot ([int]$script:LumiDotTick))
+                Update-LumiStepDetail -Detail (Get-LumiOllamaProgressText -Bytes ([int64]$bytes) -Dot ([int]$script:LumiDotTick) -Total ([int64]$total))
             }
             if (-not $AllowUnsignedOllamaSetup) {
                 if (-not (Test-TrustedExecutable -Path $setupPath)) {
@@ -359,7 +375,16 @@ function Invoke-LumiSetup {
         Set-LumiStep -Number 3 -Text $messages.StepStart -Detail '' -ShotName '04-starting-backend'
         $state['backendPid'] = Start-OllamaBackend -ExePath $ollamaExe
         Write-LumiLog ('backend ' + $state['backendPid'])
-        $cors = Test-OllamaCorsAllowed -BaseUrl ([string]$product.ollamaBaseUrl)
+        $cors = Test-OllamaCorsAllowed -BaseUrl ([string]$product.ollamaBaseUrl) -TimeoutSeconds 30
+        if (-not $cors) {
+            # Either nothing answered (the tray app did not come up) or something already
+            # running kept the old environment. One more clean restart, with the plain server
+            # if nothing answered at all.
+            $serverUp = Test-OllamaServerUp -BaseUrl ([string]$product.ollamaBaseUrl)
+            Write-LumiLog ('cors not yet allowed; server up ' + $serverUp + '; restarting Ollama once more')
+            $state['backendPid'] = Start-OllamaBackend -ExePath $ollamaExe -ForceServe:(-not $serverUp)
+            $cors = Test-OllamaCorsAllowed -BaseUrl ([string]$product.ollamaBaseUrl) -TimeoutSeconds 20
+        }
         $state['corsAllowed'] = [bool]$cors
         if (-not $cors) { $warnings.Add($messages.BackendAlreadyOpen) }
         Write-LumiJsonFile -Object $state -Path $statePath
@@ -370,10 +395,21 @@ function Invoke-LumiSetup {
             Set-LumiStep -Number 4 -Text $modelLabel -Detail 'Already on this computer' -ShotName '03-downloading-model'
             Write-LumiLog 'Model is already on this computer'
         } else {
+            $freeGb = Get-LumiFreeSpaceGb -Path $InstallRoot
+            Write-LumiLog ('free space ' + $freeGb + ' GB')
+            if (-not (Test-LumiEnoughSpace -FreeGb $freeGb -NeededGb ([double]$product.minFreeGbForModel))) { throw 'LUMI:space' }
             Set-LumiStep -Number 4 -Text $modelLabel -Detail (Get-LumiGemmaProgressText -Percent -1 -Dot 0) -ShotName '03-downloading-model'
             $pullCode = Invoke-OllamaPull -FilePath $ollamaExe -Model $chosenModel -OnProgress {
                 param($progressText)
                 Update-LumiStepDetail -Detail ([string]$progressText)
+            }
+            if ($pullCode -ne 0) {
+                # A dropped connection resumes where it stopped, so one more try usually finishes.
+                Write-LumiLog 'model pull failed; trying once more'
+                $pullCode = Invoke-OllamaPull -FilePath $ollamaExe -Model $chosenModel -OnProgress {
+                    param($progressText)
+                    Update-LumiStepDetail -Detail ([string]$progressText)
+                }
             }
             if ($pullCode -ne 0) {
                 $modelFailed = $true
@@ -399,6 +435,19 @@ function Invoke-LumiSetup {
             Publish-LumiResult -Ok $false -Code 1 -Message $messages.ModelFailed -Warnings @($warnings.ToArray())
             return 1
         }
+
+        # Put the newest signed add-on in front of Firefox. Best effort; setup is already done.
+        $state['addonStatus'] = 'skipped'
+        if (-not $Silent -and $firefox.Status -eq 'ok' -and $product.addonReleasesApi) {
+            Update-LumiStepDetail -Detail $messages.StepAddon
+            $addon = Add-LumiAddonToFirefox -ApiUrl ([string]$product.addonReleasesApi) -Repo ([string]$product.addonRepo) -FirefoxPath ([string]$firefox.Path) -CacheDir (Join-Path $InstallRoot 'cache') -ProfileRoot $profileRoot -AddonId ([string]$product.extensionId)
+            $state['addonStatus'] = [string]$addon.Status
+            Write-LumiLog ('addon ' + $addon.Status + ' ' + $addon.Version + ' ' + $addon.Note)
+            if (@('none', 'failed', 'unsigned') -contains $addon.Status) { $warnings.Add($messages.AddonFailed) }
+            if ($addon.Status -eq 'opened') { $addonInstalled = $true }
+        }
+        if ($firefox.Status -eq 'ok' -and -not $addonInstalled -and $warnings.Count -eq 0) { $warnings.Add($messages.ExtensionMissing) }
+        Write-LumiJsonFile -Object $state -Path $statePath
 
         $happyNote = $messages.StepShortcut
         if ($warnings.Count -gt 0) { $happyNote = $messages.StepShortcut + "`n" + [string]$warnings[0] }

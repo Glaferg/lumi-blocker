@@ -171,12 +171,13 @@ function Paint-LumiFrame {
             if ($Frame.ContainsKey('ErrorOpacity')) { $fadeIn = [double]$Frame.ErrorOpacity }
             if ($fadeIn -lt 0) { $fadeIn = 0 }
             if ($fadeIn -gt 1) { $fadeIn = 1 }
-            $soft = ConvertTo-LumiColor -Hex $colors.sage -Opacity $fadeIn
+            # Soft slate and blue for a problem, never red.
+            $soft = ConvertTo-LumiColor -Hex $colors.accent -Opacity $fadeIn
             Draw-LumiGlyph -Graphics $Graphics -CenterX $layout.CharacterX -CenterY $layout.CharacterY -Radius $layout.CharacterRadius -Fill $soft -Ink $bg -Mood 'gentle'
             Draw-LumiString -Graphics $Graphics -Text ([string]$Frame.Message) -Font $bodyFont -Color $cream -X 80 -Y 340 -Width 800 -Height 100 -Opacity $fadeIn -Alignment ([System.Drawing.StringAlignment]::Center)
             $hint = ''
             if ($Frame.ContainsKey('ErrorHint')) { $hint = [string]$Frame.ErrorHint }
-            Draw-LumiString -Graphics $Graphics -Text $hint -Font $smallFont -Color $sage -X 70 -Y 455 -Width 820 -Height 80 -Opacity ($fadeIn * 0.8) -Alignment ([System.Drawing.StringAlignment]::Center)
+            Draw-LumiString -Graphics $Graphics -Text $hint -Font $smallFont -Color $readyColor -X 70 -Y 455 -Width 820 -Height 80 -Opacity ($fadeIn * 0.8) -Alignment ([System.Drawing.StringAlignment]::Center)
             return
         }
 

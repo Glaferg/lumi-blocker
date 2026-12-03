@@ -43,7 +43,7 @@ function Test-SafeOllamaDir {
 
 function Remove-LumiShortcuts {
     $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    foreach ($name in @('Lumi Setup.lnk', 'Remove Lumi.lnk')) {
+    foreach ($name in @('Lumi Setup.lnk', 'Remove Lumi.lnk', 'Remove Lumi and Ollama.lnk')) {
         $path = Join-Path $programs $name
         if (Test-Path -LiteralPath $path) {
             Remove-Item -LiteralPath $path -Force
@@ -82,8 +82,32 @@ function Uninstall-LumiProduct {
         $ollamaDir = ''
         if ($state.ContainsKey('ollamaProgramDir')) { $ollamaDir = [string]$state['ollamaProgramDir'] }
         if (Test-SafeOllamaDir -Path $ollamaDir) {
-            Remove-LumiTree -Path $ollamaDir | Out-Null
-            Write-LumiLog 'ollama folder removed'
+            # Quit Ollama first so its files are not in use, then use Ollama's own uninstaller
+            # (it also clears the Start menu entry and PATH). Fall back to deleting the folder.
+            $ollamaExe = Join-Path $ollamaDir 'ollama.exe'
+            # Drop only the model Lumi downloaded, not anything else the user pulled.
+            if ((Test-Path -LiteralPath $ollamaExe) -and $state.ContainsKey('model') -and $state['model']) {
+                try {
+                    $code = Invoke-LoggedProcess -FilePath $ollamaExe -ArgumentList @('rm', [string]$state['model'])
+                    Write-LumiLog ('model removed ' + $code)
+                } catch {
+                    Write-LumiLog 'model removal skipped'
+                }
+            }
+            [void](Stop-OllamaGracefully -ExePath $ollamaExe)
+            $ollamaUninstaller = Join-Path $ollamaDir 'unins000.exe'
+            if (Test-Path -LiteralPath $ollamaUninstaller) {
+                try {
+                    $code = Invoke-LoggedProcess -FilePath $ollamaUninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+                    Write-LumiLog ('ollama uninstaller ' + $code)
+                } catch {
+                    Write-LumiLog 'ollama uninstaller skipped'
+                }
+            }
+            if (Test-Path -LiteralPath $ollamaDir) {
+                Remove-LumiTree -Path $ollamaDir | Out-Null
+            }
+            Write-LumiLog 'ollama removed'
         }
     }
     $removed = $true

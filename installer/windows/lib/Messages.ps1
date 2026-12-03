@@ -35,6 +35,7 @@ function Get-LumiMessages {
         StepModel = $modelStep
         StepTalk = $talkStep
         StepFirefox = 'Checking Firefox'
+        StepAddon = 'Adding Lumi to Firefox. Choose Add when Firefox asks.'
         StepShortcut = 'Press Ctrl+Alt+S to bring back the last tab.'
         StepModelReady = 'Model is already on this computer'
         StepOllamaReady = 'Ollama is already on this computer'
@@ -46,9 +47,11 @@ function Get-LumiMessages {
         Unverified = 'Lumi set that download aside. Run setup again.'
         SetupFailed = 'Ollama can wait. Run setup again.'
         ModelFailed = 'Balanced mode will carry you for now. Run setup again whenever you like.'
-        FirefoxMissing = 'Firefox is not on this computer yet. Install Firefox, then add Lumi Focus.'
-        FirefoxOlder = 'This Firefox is too old for Lumi. Update Firefox, then try again.'
-        ExtensionMissing = 'Add Lumi Focus in Firefox, then run setup again so they can work together.'
+        FirefoxMissing = 'Firefox is not on this computer yet. Install it from mozilla.org/firefox, then open Lumi Setup from the Start menu so Lumi can add itself.'
+        FirefoxOlder = 'This Firefox is too old for Lumi. Update Firefox, then open Lumi Setup from the Start menu again.'
+        ExtensionMissing = 'Lumi Focus is not in Firefox yet. Get lumi-focus-signed.xpi from github.com/Glaferg/lumi-blocker/releases and open it in Firefox.'
+        AddonFailed = 'Lumi could not add itself to Firefox. Get the .xpi from github.com/Glaferg/lumi-blocker/releases and open it in Firefox.'
+        NoSpace = 'Lumi needs about 10 GB of free space for Ollama and Gemma. Free some space, then run setup again.'
         BackendAlreadyOpen = 'Ollama is opening again so Thorough mode can see Firefox.'
         GenericError = 'We can try that once more. Run setup again.'
         RemoveLocked = 'Close Firefox, then run Remove Lumi again.'
