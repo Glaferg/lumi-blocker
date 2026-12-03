@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumi Focus</title>
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="popup-vacation.css">
+</head>
+<body class="no-anim">
+<main>
+  <header>
+    <img id="mark" alt="" width="36" height="36">
+    <div>
+      <h1 id="phase">Resting</h1>
+      <p id="status">Ready when you are.</p>
+    </div>
+  </header>
+  <p id="hint" class="hint" hidden></p>
+  <div id="presets" class="presets">
+    <button type="button" data-minutes="5">5 min</button>
+    <button type="button" data-minutes="10">10 min</button>
+    <button type="button" data-minutes="15">15 min</button>
+    <button type="button" data-minutes="30">30 min</button>
+    <button type="button" data-minutes="60">1 hour</button>
+  </div>
+  <form id="custom">
+    <label for="time">Custom</label>
+    <input id="time" type="text" inputmode="text" autocomplete="off" placeholder="1:30" aria-describedby="preview">
+    <button id="custom-go" type="submit">Start</button>
+  </form>
+  <p id="preview" class="hint"></p>
+  <button id="distracted" type="button" class="wide">I'm distracted</button>
+  <section id="prompt" hidden>
+    <p id="prompt-title"></p>
+    <button id="start-default" type="button" class="primary">Start a session</button>
+    <button id="dismiss" type="button" class="quiet">Not now</button>
+  </section>
+  <details id="levels">
+    <summary id="level-summary">Balanced</summary>
+    <label><input type="radio" name="level" value="light"> Light <span>Word check only. No model.</span></label>
+    <label><input type="radio" name="level" value="balanced"> Balanced <span>Small model inside the extension.</span></label>
+    <label><input type="radio" name="level" value="thorough"> Thorough <i id="gemma-light" class="gemma-light" hidden role="img"></i> <span>Strict check. A local helper and Gemma, or any model you pick, about 4 GB, only while a watch is running.</span></label>
+    <p id="level-note" class="hint"></p>
+  </details>
+  <button id="take-vacation" type="button" class="disclosure" hidden>Take Vacation</button>
+  <footer>
+    <button id="settings" type="button" class="quiet">Settings</button>
+  </footer>
+</main>
+<script src="watch-logic.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

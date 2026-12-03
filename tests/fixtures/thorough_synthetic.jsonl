@@ -1,0 +1,4 @@
+{"url":"https://9gag.com/gag/1","title":"9GAG funny memes","reply":"{\"category\":\"memes or humor\",\"confidence\":0.91}","pass":1}
+{"url":"https://www.physicsclassroom.com/class/circuits","title":"Circuits homework","reply":"{\"category\":\"science or math learning\",\"confidence\":0.88}","pass":1}
+{"url":"https://example.org/","title":"https://example.org/","reply":"{\"category\":\"games\",\"confidence\":0.95}","pass":1}
+{"url":"https://memes.test/bare","title":"memes","reply":"{\"category\":\"memes or humor\",\"confidence\":0.4}","pass":2}

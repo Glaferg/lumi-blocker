@@ -1,0 +1,91 @@
+{
+  "manifest_version": 2,
+  "name": "Lumi Focus",
+  "version": "1.9.2.0",
+  "description": "Closes distracting tabs during a watch you set, including sites similar to your list, and can show a calm message. Code written with thanks to Grok Bot.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "firefox-ctl@gabriel.local",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity",
+          "searchTerms",
+          "websiteContent"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "tabs",
+    "sessions",
+    "storage",
+    "alarms",
+    "nativeMessaging",
+    "menus",
+    "downloads",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "scripts": [
+      "watch-logic.js",
+      "similar-logic.js",
+      "calibration-logic.js",
+      "focus-logic.js",
+      "judge-queue.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "icons": {
+    "16": "icons/active-16.png",
+    "32": "icons/active-32.png",
+    "48": "icons/active-48.png",
+    "96": "icons/active-96.png",
+    "128": "icons/active-128.png"
+  },
+  "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'",
+  "optional_permissions": [
+    "<all_urls>"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_action": {
+    "default_icon": {
+      "16": "icons/resting-16.png",
+      "32": "icons/resting-32.png",
+      "48": "icons/resting-48.png",
+      "96": "icons/resting-96.png",
+      "128": "icons/resting-128.png"
+    },
+    "default_title": "Resting",
+    "default_popup": "popup.html",
+    "default_area": "navbar"
+  },
+  "commands": {
+    "mark-distracting": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+Period",
+        "mac": "MacCtrl+Alt+Period"
+      },
+      "description": "Mark this page as distracting"
+    },
+    "help-me-focus": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+Comma",
+        "mac": "MacCtrl+Alt+Comma"
+      },
+      "description": "Help me focus"
+    },
+    "not-a-distraction": {
+      "suggested_key": {
+        "default": "Ctrl+Alt+S",
+        "mac": "MacCtrl+Alt+S"
+      },
+      "description": "Not a distraction"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome back</title>
+<link rel="stylesheet" href="vacation-end.css">
+</head>
+<body>
+<main>
+  <h1 id="title">Welcome back from vacation! Check-ins are back on.</h1>
+  <p id="sub">Take a slow breath and step away for a glass of water.</p>
+  <div class="actions">
+    <button type="button" data-act="close">Close distractions</button>
+    <button type="button" data-act="session">Start a session</button>
+    <button type="button" data-act="ok">OK</button>
+  </div>
+</main>
+<!-- Same layout as main, vacation palette. Fades out as one opacity layer. -->
+<div class="vac-scene" aria-hidden="true">
+  <div class="vac-inner">
+    <h1>Welcome back from vacation! Check-ins are back on.</h1>
+    <p>Take a slow breath and step away for a glass of water.</p>
+    <div class="actions">
+      <button type="button" tabindex="-1" disabled>Close distractions</button>
+      <button type="button" tabindex="-1" disabled>Start a session</button>
+      <button type="button" tabindex="-1" disabled>OK</button>
+    </div>
+  </div>
+</div>
+<script src="vacation-end.js"></script>
+</body>
+</html>

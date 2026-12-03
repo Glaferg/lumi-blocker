@@ -1,0 +1,400 @@
+"use strict";
+/*
+ * Thorough Mode installer. One template: Lumi stays in place, and the heading,
+ * each line, and the bottom button fade in. Lumi fades only on the first screen.
+ */
+(function (root) {
+  const LUMI = {
+    blue: "icons/lumi-active.svg",
+    dashed: "icons/lumi-dashed.svg",
+    galaxy: "icons/lumi-happy.svg"
+  };
+  /*
+   * Public release page the helper installers are downloaded from.
+   * Assets needed on that release (built by tools/release-zip.js):
+   *   Install-Lumi-mac.zip      Install Lumi.app + Install Lumi.command
+   *   Install-Lumi-windows.zip  the CI-built Windows "Lumi Setup" zip
+   * Users never see this address: Lumi downloads the file and saves it to
+   * Downloads as "Install Lumi.zip".
+   */
+  const LUMI_RELEASES = "https://github.com/Glaferg/lumi-blocker/releases/latest/download/";
+  const RELEASE_ASSETS = { mac: "Install-Lumi-mac.zip", win: "Install-Lumi-windows.zip" };
+  function releaseAssetUrl(os) {
+    const id = normalizePlatform(os);
+    return RELEASE_ASSETS[id] ? LUMI_RELEASES + RELEASE_ASSETS[id] : "";
+  }
+
+  const SCREENS = [
+    {
+      id: "know",
+      lumi: "blue",
+      heading: "Things to know",
+      lines: [
+        { text: "I'll install my brain on your device. It takes 4GB." },
+        { text: "It's a model called Gemma.", mute: true },
+        { text: "It allows me to notice webpages that look productive, but are actually distracting." }
+      ],
+      button: "Press Enter to continue"
+    },
+    {
+      id: "privacy",
+      lumi: "blue",
+      heading: "Your data stays on your computer.",
+      lines: [
+        { text: "I read page titles, searches and some page text to decide what's distracting" },
+        { text: "That goes only to Gemma and Lumi's helper app, both on this computer. Never to us" },
+        { text: "If something goes wrong, please tell my developer. Otherwise they will never know", mute: true },
+        { text: "Please send thanks or donate! It's the only way we know who uses Lumi Blocker", mute: true }
+      ],
+      button: "Press Enter to continue"
+    },
+    {
+      id: "install",
+      lumi: "blue",
+      heading: "I need a small helper app. OK to download it?",
+      lines: [
+        { text: "It installs Ollama, the free app that runs Gemma on this computer, and gets Gemma ready" },
+        { text: "It lets Lumi talk to Gemma, and nothing else on this computer changes" },
+        { text: "I'll save it to your Downloads. You open it there, so nothing runs until you say so", mute: true },
+        { text: "You can remove it later", mute: true }
+      ],
+      button: "Yes, download it",
+      download: true
+    },
+    {
+      id: "getting",
+      lumi: "dashed",
+      heading: "Getting ready",
+      lines: [
+        { text: "Double-click Install Lumi.zip in Downloads, then open the Install Lumi folder and double-click Install Lumi.app." },
+        { text: "If macOS says it can't check the app, open System Settings > Privacy & Security, choose Open Anyway, then open Install Lumi.app again." }
+      ],
+      crossfade: true,
+      button: "Press Enter to continue",
+      wait: true
+    },
+    {
+      id: "complete",
+      lumi: "galaxy",
+      heading: "Installation Complete!",
+      lines: [],
+      button: "Press Enter to continue"
+    },
+    {
+      id: "ready",
+      lumi: "blue",
+      heading: "Ready.",
+      lines: [],
+      button: "Press Enter to continue"
+    }
+  ];
+
+  const MAC_BLOCKED = "Gemma blocked (OLLAMA_ORIGINS). Open Install Lumi.app again, or quit and reopen Ollama.";
+  const WIN_BLOCKED = "Gemma blocked (OLLAMA_ORIGINS). Run Install Lumi again, or quit and reopen Ollama.";
+
+  function normalizePlatform(info) {
+    const os = typeof info === "string" ? info : (info && info.os);
+    const key = String(os || "mac").toLowerCase();
+    if (key === "win" || key === "windows") return "win";
+    if (key === "mac" || key === "darwin" || key === "macos") return "mac";
+    return "other";
+  }
+
+  function screensFor(os) {
+    const id = normalizePlatform(os);
+    if (id === "mac") return SCREENS;
+    if (id === "win") {
+      return SCREENS.map(function (s) {
+        if (s.id !== "getting") return s;
+        return Object.assign({}, s, { lines: [
+          { text: "Double-click Install Lumi.zip in Downloads, then open the folder and double-click Install Lumi." },
+          { text: "If Windows blocks it, choose More info and Run anyway." }
+        ] });
+      });
+    }
+    return [
+      SCREENS[0],
+      SCREENS[1],
+      {
+        id: "unavailable",
+        lumi: "blue",
+        heading: "The guided installer isn't available on this computer yet.",
+        lines: [
+          { text: "Thorough Mode setup is ready for Mac and Windows." },
+          { text: "A guided installer for this system will come later.", mute: true }
+        ],
+        button: "OK"
+      }
+    ];
+  }
+
+  function blockedHint(os) {
+    return normalizePlatform(os) === "win" ? WIN_BLOCKED : MAC_BLOCKED;
+  }
+
+  function createInstaller(env) {
+    env = env || {};
+    const screens = screensFor(env.platform);
+    let index = 0;
+    let introduced = false;
+    let downloaded = false;
+    let thorough = false;
+    const history = [];
+
+    function cur() { return screens[index]; }
+    function snapshot() {
+      const s = cur();
+      return {
+        id: s.id,
+        lumi: s.lumi,
+        heading: s.heading,
+        lines: s.lines.map(line => Object.assign({}, line)),
+        button: s.button,
+        lumiFades: !introduced,
+        crossfade: !!s.crossfade && index > 0,
+        index: index
+      };
+    }
+    function go(id) {
+      const i = screens.findIndex(s => s.id === id);
+      if (i < 0) return;
+      index = i;
+      introduced = true;
+      history.push(id);
+      if (env.onScreen) env.onScreen(snapshot());
+    }
+    async function markReady() {
+      if (thorough) return;
+      thorough = true;
+      if (env.setLevel) await env.setLevel("thorough");
+    }
+    async function poll() {
+      if (cur().id !== "getting") return snapshot();
+      const r = env.probe ? await env.probe() : null;
+      const gemma = r && r.gemma;
+      const ok = !!(gemma && gemma.reachable && gemma.model);
+      if (!ok) {
+        const snap = snapshot();
+        if (gemma && gemma.blocked) {
+          snap.blocked = true;
+          snap.lines = snap.lines.concat([{
+            text: blockedHint(env.platform)
+          }]);
+        }
+        return snap;
+      }
+      go("complete");
+      if (env.pause) await env.pause();
+      go("ready");
+      await markReady();
+      return snapshot();
+    }
+    async function advance() {
+      const s = cur();
+      if (s.wait) return snapshot();
+      if (s.id === "ready") return snapshot();
+      if (s.download && !downloaded) {
+        downloaded = true;
+        try { if (env.download) await env.download(); }
+        catch (e) { /* Getting ready still explains where the file goes. */ }
+      }
+      if (s.id === "complete") {
+        go("ready");
+        await markReady();
+        return snapshot();
+      }
+      if (s.id === "unavailable") return snapshot();
+      const next = screens[index + 1];
+      if (!next) return snapshot();
+      go(next.id);
+      if (next.wait) return poll();
+      return snapshot();
+    }
+    function start() {
+      history.push(screens[0].id);
+      return snapshot();
+    }
+    return {
+      start: start,
+      advance: advance,
+      poll: poll,
+      snapshot: snapshot,
+      history: function () { return history.slice(); }
+    };
+  }
+
+  const api = {
+    SCREENS: SCREENS, LUMI: LUMI, createInstaller: createInstaller,
+    LUMI_RELEASES: LUMI_RELEASES, RELEASE_ASSETS: RELEASE_ASSETS, releaseAssetUrl: releaseAssetUrl,
+    normalizePlatform: normalizePlatform, screensFor: screensFor, blockedHint: blockedHint
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.LumiInstall = api;
+
+  function boot() {
+    const stage = document.getElementById("stage");
+    if (!stage || !root.LumiInstall) return;
+    const browserApi = root.browser;
+    const lumi = document.getElementById("lumi");
+    const heading = document.getElementById("heading");
+    const lines = document.getElementById("lines");
+    const go = document.getElementById("go");
+    let shown = false;
+
+    function paint(state) {
+      const src = LUMI[state.lumi] || LUMI.blue;
+      let img = lumi.querySelector("img");
+      if (!img) {
+        img = document.createElement("img");
+        img.alt = "";
+        img.width = 128;
+        img.height = 128;
+        lumi.appendChild(img);
+      }
+      if (state.crossfade && img.getAttribute("src") && img.getAttribute("src") !== src) {
+        const over = document.createElement("img");
+        over.className = "cross";
+        over.alt = "";
+        over.width = 128;
+        over.height = 128;
+        over.src = src;
+        lumi.appendChild(over);
+        requestAnimationFrame(() => over.classList.add("show"));
+        setTimeout(() => { img.src = src; if (over.parentNode) over.remove(); }, 520);
+      } else if (img.getAttribute("src") !== src) img.src = src;
+      if (!shown && state.lumiFades) {
+        lumi.classList.remove("still");
+        lumi.classList.add("intro");
+      } else {
+        lumi.classList.remove("intro");
+        lumi.classList.add("still");
+      }
+      shown = true;
+      heading.textContent = state.heading;
+      heading.className = "beat";
+      lines.textContent = "";
+      const beats = [heading];
+      for (let i = 0; i < state.lines.length; i++) {
+        const p = document.createElement("p");
+        p.className = "beat";
+        const span = document.createElement("span");
+        if (state.lines[i].mute) span.className = "mute";
+        span.textContent = state.lines[i].text;
+        p.appendChild(span);
+        lines.appendChild(p);
+        beats.push(p);
+      }
+      go.textContent = state.button;
+      go.className = "beat";
+      beats.push(go);
+      const total = 1500;
+      const fade = 650;
+      const last = Math.max(0, total - fade);
+      const gaps = Math.max(1, beats.length - 1);
+      const step = last / gaps;
+      for (let n = 0; n < beats.length; n++) {
+        const el = beats[n];
+        const start = beats.length === 1 ? last : step * n;
+        setTimeout(() => el.classList.add("show"), start + (state.lumiFades ? 200 : 0));
+      }
+    }
+
+    async function liveProbe() {
+      let helper = false;
+      let native = null;
+      try {
+        if (browserApi && browserApi.runtime && browserApi.runtime.connectNative) {
+          native = browserApi.runtime.connectNative("firefox_ctl");
+          helper = true;
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 1200);
+            native.onMessage.addListener((msg) => {
+              if (msg && (msg.type === "hello" || msg.type === "gemmaStatusResult")) {
+                clearTimeout(timer);
+                resolve();
+              }
+            });
+            try { native.postMessage({ type: "gemmaStatus", rid: 1 }); } catch (e) { /* still a helper */ }
+          });
+        }
+      } catch (e) { helper = false; }
+      try { if (native && native.disconnect) native.disconnect(); } catch (e) { /* closed */ }
+      let gemma = { reachable: false, model: "" };
+      try {
+        const status = await browserApi.runtime.sendMessage({ cmd: "installer-status" });
+        if (status && status.gemma) gemma = status.gemma;
+        if (status && status.helper) helper = true;
+      } catch (e) { /* background is quiet */ }
+      return { helper: helper, gemma: gemma };
+    }
+
+    async function liveDownload() {
+      let os = "mac";
+      try {
+        if (browserApi && browserApi.runtime && browserApi.runtime.getPlatformInfo) {
+          os = normalizePlatform(await browserApi.runtime.getPlatformInfo());
+        }
+      } catch (e) { os = "mac"; }
+      const url = releaseAssetUrl(os);
+      if (!url) return;
+      // Only after the user said yes on the helper screen.
+      await browserApi.downloads.download({
+        url: url,
+        filename: "Install Lumi.zip",
+        saveAs: false,
+        conflictAction: "uniquify"
+      });
+    }
+
+    let painted = "";
+    function show(state) {
+      if (!state) return;
+      const mark = state.id + (state.blocked ? ":blocked" : "");
+      if (mark === painted) return;
+      painted = mark;
+      paint(state);
+    }
+    async function startMachine() {
+      let platform = "mac";
+      try {
+        if (browserApi && browserApi.runtime && typeof browserApi.runtime.getPlatformInfo === "function") {
+          platform = (await browserApi.runtime.getPlatformInfo()).os;
+        }
+      } catch (e) { platform = "mac"; }
+      const machine = createInstaller({
+        platform: platform,
+        probe: liveProbe,
+        download: liveDownload,
+        setLevel: (level) => browserApi.runtime.sendMessage({ cmd: "set-level", level: level }),
+        pause: () => new Promise(r => setTimeout(r, 1600)),
+        onScreen: show
+      });
+      show(machine.start());
+      return machine;
+    }
+    const started = startMachine();
+    async function onAdvance() {
+      const machine = await started;
+      show(await machine.advance());
+    }
+    go.addEventListener("click", onAdvance);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") onAdvance();
+    });
+    stage.addEventListener("click", (e) => {
+      if (e.target === go || go.contains(e.target)) return;
+      onAdvance();
+    });
+    setInterval(async () => {
+      const machine = await started;
+      if (machine.snapshot().id !== "getting") return;
+      const next = await machine.poll();
+      show(next);
+    }, 3000);
+  }
+
+  if (typeof document !== "undefined" && document.getElementById) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+    else boot();
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this);

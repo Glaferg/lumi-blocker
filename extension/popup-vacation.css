@@ -1,0 +1,27 @@
+/* Vacation mode. Step 2 (picking a length): time buttons turn sky blue, Lumi stays red.
+ * On vacation: the whole popup crossfades (~700 ms) to the dusk palette. */
+.disclosure {
+  display: block; margin-top: 10px; padding: 0; border: 0; background: transparent;
+  color: var(--text); font-size: 13px; font-weight: 300; cursor: pointer;
+}
+.disclosure[hidden] { display: none; }
+.disclosure::before { content: "\25B6"; display: inline-block; font-size: 0.7em; width: 1.45em; vertical-align: 0.1em; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none;
+  background: linear-gradient(180deg, #36216A 0%, #261947 55%, #1E1438 100%);
+  transition: opacity 700ms ease;
+}
+body, button, input[type="text"], h1, header p, .hint, details { transition: color 700ms ease, background-color 700ms ease, border-color 700ms ease; }
+body.no-anim, body.no-anim *, body.no-anim::before { transition: none !important; }
+body.vac-pick .presets button { background: #6FCBF5; border-color: #6FCBF5; color: #2A1B6E; }
+body.vacation::before { opacity: 1; }
+body.vacation { color: #F3EEFF; }
+body.vacation header p, body.vacation .hint, body.vacation details span { color: #D1C4FF; }
+body.vacation .presets button { background: #FF80AB; border-color: #FF80AB; color: #2A1B6E; }
+body.vacation #custom-go { background: #6FCBF5; border-color: #6FCBF5; color: #2A1B6E; }
+body.vacation input[type="text"] { background: #1E1438; border-color: #6FCBF5; color: #F3EEFF; }
+body.vacation #distracted { border-color: #6FCBF5; color: #F3EEFF; }
+body.vacation details summary, body.vacation button.quiet { color: #6FCBF5; }
+
+/* Let the vacation gradient (body::before) show through; html carries the base color. */
+body { background: transparent; }

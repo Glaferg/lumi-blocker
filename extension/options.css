@@ -1,0 +1,87 @@
+:root {
+  --bg: #1E222A;
+  --text: #E5E9F0;
+  --sage: #A3BE8C;
+  --blue: #6A8CAF;
+}
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+}
+main { max-width: 40rem; margin: 0 auto; padding: 32px 20px 64px; }
+h1, h2, h3 { font-weight: 400; }
+h3 { font-size: 1rem; margin-bottom: 0.4rem; }
+form, .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+input[type="text"],
+input[type="number"] {
+  width: 6rem;
+}
+input:disabled { opacity: 0.45; }
+button {
+  font: inherit;
+  color: var(--bg);
+  background: var(--sage);
+  border: 1px solid var(--sage);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button.quiet { color: var(--text); background: transparent; border-color: var(--blue); }
+button.just-saved {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--sage);
+}
+details { margin: 12px 0; }
+details summary { cursor: pointer; }
+.install-row { margin: 0.6rem 0 1rem; }
+button.round {
+  width: 9.5rem;
+  height: 9.5rem;
+  padding: 1rem;
+  border-radius: 50%;
+  line-height: 1.25;
+  white-space: normal;
+}
+button.round.ready {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--blue);
+  cursor: default;
+}
+.clock { font-size: 1.4rem; letter-spacing: 0.02em; }
+.check { display: flex; gap: 8px; align-items: center; }
+fieldset { border: 1px solid var(--blue); border-radius: 8px; margin: 0 0 8px; padding: 8px 14px; }
+fieldset label { display: block; margin: 6px 0; }
+.gemma-light {
+  width: 8px;
+  height: 8px;
+  margin: 0 0 1px 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+.gemma-light:not([hidden]) { display: inline-block; }
+.gemma-light.off { background: rgb(196, 92, 92); }
+#opinion-list { padding-left: 1.2rem; }
+#opinion-list button { margin-left: 8px; }
+#cal-preview {
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  padding: 4px 16px 8px;
+  margin: 12px 0 4px;
+}
+.hint, .lead { opacity: 0.85; }
+a { color: var(--blue); }
+@media (max-width: 600px) {
+  main { padding: 20px 14px 48px; }
+}

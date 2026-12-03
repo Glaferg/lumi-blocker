@@ -1,0 +1,72 @@
+:root {
+  --bg: #1E222A;
+  --text: #E5E9F0;
+  --sage: #A3BE8C;
+  --blue: #6A8CAF;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  width: 360px;
+  height: 560px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+body {
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+}
+main { padding: 16px 16px 12px; }
+header { display: flex; gap: 12px; align-items: center; }
+h1 { font-size: 16px; font-weight: 400; margin: 0; letter-spacing: 0.01em; }
+header p, .hint, details span { margin: 2px 0 0; color: var(--text); opacity: 0.8; font-size: 13px; }
+#preview { transition: opacity 400ms ease; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+button {
+  font: inherit;
+  color: var(--bg);
+  background: var(--sage);
+  border: 1px solid var(--sage);
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+button.primary { background: var(--blue); border-color: var(--blue); color: var(--bg); }
+button.wide, button.quiet {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--blue);
+}
+button.quiet { border-color: transparent; padding-left: 0; padding-right: 0; }
+form { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+label { font-size: 13px; }
+input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+#distracted { width: 100%; margin-top: 12px; }
+#prompt { margin-top: 12px; }
+#prompt p { margin: 0 0 8px; font-size: 15px; }
+#prompt button { width: 100%; margin-top: 6px; }
+details { margin-top: 14px; font-size: 13px; }
+details label { display: block; margin: 8px 0; }
+details span { display: block; margin-left: 22px; }
+.gemma-light {
+  width: 8px;
+  height: 8px;
+  margin: 0 0 1px 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+.gemma-light:not([hidden]) { display: inline-block; }
+.gemma-light.off { background: rgb(196, 92, 92); }
+footer { margin-top: 8px; }
+

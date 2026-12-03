@@ -1,0 +1,23 @@
+# Build artifacts and local packages
+uploads/
+node_modules/
+firefox-ctl.xpi
+*.xpi
+web-ext-artifacts/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Credentials, signing material, and local env (never commit)
+.env
+.env.*
+*.pem
+*.p12
+*.key
+extension/.amo-upload-uuid
+.amo-upload-uuid
+.web-ext-artifacts/
+**/nohook-config.json
+
+# Local publish notes (not part of the public tree)
+PUBLISH-NOTES.md

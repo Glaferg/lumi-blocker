@@ -1,0 +1,211 @@
+# FOCUS set: on-task college-student searches. One query per line.
+# Optional flags after | : images  (image search), live  (include in the live sample).
+# Unit tests run the full list. Live tests use lines marked live, plus collisions.
+# Queries include typos, fragments, and questions.
+
+# math (real false positives + coursework)
+integral of 2x^2|live
+math is fun|live
+partial derivative|live
+partial derivative of x^2 y
+cartesian coordinates|live
+how do you integrate by parts|live
+whats a definite integral
+ftc fundamental theorem of calculus
+eigenvalues of a 2x2 matrix
+laplace transform of sin at
+taylor series for e^x
+proof that sqrt(2) is irrational
+vector space vs subspace
+what is a jacobian
+gradient of f(x,y)=x^2+y^2
+fourier series square wave
+lhopitals rule example
+how to complete the square
+pythagorean theorem proof
+binomial theorem expansion
+
+# physics (real false positives + coursework)
+electron orbitals|live
+atomic orbitals diagram|images|live
+atom structure|live
+physics|live
+spin angular momentum|live
+particle decay|live
+Schrodinger equation|live
+schrodinger equation time independent
+what is a photon|live
+newtons second law examples
+kinematic equations for constant accel
+electric field of a dipole
+faraday's law of induction
+special relativity time dilation
+photoelectric effect work function
+simple harmonic motion period
+youngs double slit experiment
+boltzmann distribution meaning
+torque and angular momentum
+what does a wavefunction mean
+
+# astronomy / astrophysics
+astrophysics redshift|live
+night sky observation|live
+hubble diagram redshift vs distance|images|live
+hr diagram of stars|images
+why do stars twinkle
+keplers third law derivation
+cosmic microwave background
+neutron star vs white dwarf
+parallax distance to a star
+james webb telescope first images explained
+
+# chemistry
+balancing redox reactions
+what is electronegativity
+ideal gas law example problem|live
+lewis structure for co2|images
+sn2 vs sn1 reaction mechanism
+pH of 0.1 M acetic acid
+hesss law enthalpy calculation
+orbital hybridization of methane
+beers law absorbance
+how does a buffer work
+
+# biology / anatomy / medicine / nutrition
+mitosis vs meiosis diagram|images|live
+how does dna replication work|live
+krebs cycle steps
+action potential in a neuron
+blood flow through the heart
+what is a t cell
+hardy weinberg equilibrium example
+crispr cas9 how it works
+symptoms of iron deficiency
+macronutrients vs micronutrients
+glycemic index of oatmeal
+anatomy of the brachial plexus|images
+what does the hippocampus do
+sex chromosomes inheritance|live
+slime mold life cycle|live
+peach nutritional value per 100g|live
+
+# CS / programming / data science / statistics
+python numpy array|live
+TypeError NoneType object is not subscriptable
+how to fix rust borrow checker error
+git rebase vs merge|live
+what does Big O n log n mean
+dfs vs bfs when to use
+python pandas groupby mean
+how to train a random forest
+confusion matrix precision recall|images
+what is a p value in plain english
+chi square test independence example
+likelihood vs posterior
+sql join vs left join
+css flexbox vs grid
+how does tcp handshake work
+stack overflow error recursive function
+animated gif compression algorithm|live
+regular expression for email validation
+docker compose vs kubernetes
+bias variance tradeoff
+
+# engineering / geology / environmental science
+free body diagram of a cantilever|images
+ohms law voltage drop
+pid controller explained simply
+stress strain curve for steel|images
+bernoulli equation pipe flow
+what is a rock cycle
+plate tectonics mid ocean ridge
+how is sedimentary rock formed
+carbon cycle diagram|images
+greenhouse effect vs ozone hole
+watershed drainage basin definition
+renewable vs nonrenewable energy
+
+# economics / finance
+game theory nash equilibrium|live
+supply and demand shift graph|images
+what is opportunity cost|live
+elasticity of demand example
+present value of an annuity
+capm expected return
+what is a recession technically
+inflation vs deflation causes
+compound interest formula
+giffen good vs inferior good
+
+# psychology / sociology / political science / law
+Steven's power law|live
+classical vs operant conditioning
+milgram experiment ethics
+working memory capacity miller
+what is confirmation bias
+durkheim suicide study summary
+social capital putnam
+federalism in the us constitution
+how a bill becomes a law
+strict scrutiny vs rational basis
+what is stare decisis
+miranda rights origin
+
+# history / philosophy / religion / literature / linguistics
+art history renaissance|live
+meme theory Dawkins|live
+death rate statistics|live
+archive of primary sources|live
+causes of the french revolution
+treaty of westphalia significance
+what was the silk road
+reconstruction after the civil war
+plato allegory of the cave|live
+utilitarianism vs deontology
+what is the categorical imperative
+five pillars of islam
+reformation luther 95 theses
+hamlet to be or not to be meaning
+unreliable narrator examples
+what is a bildungsroman
+ipa vowel chart|images
+difference between language and dialect
+how does vowel harmony work
+saul kripke naming and necessity summary
+
+# music theory / art history / film studies / geography
+circle of fifths explained|images|live
+what is a cadence in music
+sonata form exposition development
+impressionism monet water lilies
+van gogh starry night technique|live
+leonardo da vinci last supper composition
+da vinci mechanical lion|live
+chiaroscuro in baroque painting
+how does shot reverse shot work
+kuleshov effect film example
+diegetic vs nondiegetic sound
+mercator projection distortion
+why is the equator hotter
+map of nile river watershed|images
+urban vs rural land use
+
+# writing / citations / campus
+how to cite a website in APA 7|live
+MLA works cited book example
+what is a thesis statement
+how to quote shakespeare in an essay
+chicago style footnote vs bibliography
+university library hours|live
+university library worldcat search
+university registrar add drop deadline|live
+how to read a college syllabus
+university academic calendar
+what is a literature review
+how to paraphrase without plagiarizing
+popular mechanics magazine archive|live
+sex education curriculum high school|live
+STI symptoms Mayo Clinic|live
+Planned Parenthood birth control|live
+sexual reproduction in flowering plants|live
+CDC sexually transmitted infection facts|live

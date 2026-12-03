@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "defaultMinutes": 15,
+  "maxMinutes": 720,
+  "mildWeight": 0.35,
+  "reopenGraceMs": 600000,
+  "defaultSites": [
+    "reddit.com",
+    "tvtropes.org",
+    "archiveofourown.org",
+    "fanfiction.net",
+    "tumblr.com",
+    "deviantart.com",
+    "pixiv.net",
+    "wattpad.com",
+    "knowyourmeme.com",
+    "perchance.org",
+    "4chan.org",
+    "boards.4chan.org",
+    "instagram.com",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "youtube.com/shorts"
+  ],
+  "cutoffs": {
+    "light": { "close": 0.14, "leave": 0.06, "margin": 0.06 },
+    "balanced": { "close": 0.47, "leave": 0.2, "margin": 0.04 },
+    "thorough": { "close": 0.8, "clearNo": 0.7 }
+  },
+  "genericTerms": [
+    "dashboard", "page", "plain", "home", "welcome", "index", "untitled", "login",
+    "menu", "setting", "search", "loading", "error", "site", "tab", "click", "view",
+    "post", "image", "video", "watch", "live", "official", "online", "free", "best",
+    "top", "news", "read", "button", "window", "firefox", "chrome", "default", "account"
+  ],
+  "categoryExemplars": {
+    "distract": [
+      "webcomic reader",
+      "fan fiction archive",
+      "AI character chat",
+      "video streaming",
+      "social feed",
+      "meme site",
+      "fan art gallery",
+      "fandom wiki",
+      "image board",
+      "creator subscription page",
+      "forum thread",
+      "online game",
+      "gadget news",
+      "tv tropes article",
+      "humor and jokes"
+    ],
+    "safe": [
+      "university course site",
+      "math physics reference",
+      "programming docs",
+      "homework and lecture notes",
+      "scientific paper",
+      "banking",
+      "newspaper",
+      "circuit simulator",
+      "email and calendar",
+      "reference documentation"
+    ]
+  },
+  "levels": {
+    "light": "Word check only. No model.",
+    "balanced": "Small model inside the extension. The usual choice.",
+    "thorough": "Adds a local helper and a larger model, about 4 GB of memory, only while a watch is running."
+  },
+  "searchHosts": ["google.com", "bing.com", "duckduckgo.com", "kagi.com", "startpage.com"],
+  "stopwords": [
+    "a", "about", "above", "after", "again", "against", "all", "also", "am", "an", "and", "any", "are",
+    "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by",
+    "can", "cannot", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for",
+    "from", "further", "get", "got", "had", "has", "have", "having", "he", "her", "here", "hers",
+    "herself", "him", "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself",
+    "just", "let", "me", "more", "most", "my", "myself", "no", "nor", "not", "now", "of", "off", "on",
+    "once", "only", "or", "other", "our", "ours", "ourselves", "out", "over", "own", "same", "she",
+    "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves",
+    "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up",
+    "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why",
+    "will", "with", "would", "you", "your", "yours", "yourself", "yourselves", "one", "two", "new",
+    "like", "may", "many", "much", "make", "made", "use", "used", "using", "via", "per", "within",
+    "without", "upon", "yet", "ever", "every", "http", "https", "www", "com", "org", "net", "html",
+    "amp", "nbsp"
+  ],
+  "families": {
+    "fanfiction": {
+      "blurb": "archive of our own ao3 fanfiction stories chapters fandom kudos bookmarks",
+      "hosts": ["archiveofourown.org", "fanfiction.net", "wattpad.com", "fimfiction.net", "scribblehub.com", "spacebattles.com", "forums.spacebattles.com"]
+    },
+    "memes": {
+      "blurb": "funny memes image macros jokes humor gifs know your meme",
+      "hosts": ["knowyourmeme.com", "9gag.com"]
+    },
+    "ai": {
+      "blurb": "ai character chat chatbot roleplay companion generator fictional characters",
+      "hosts": ["perchance.org", "character.ai", "janitorai.com"]
+    },
+    "fanart": {
+      "blurb": "pixiv deviantart fan art illustrations drawings anime manga comics",
+      "hosts": ["pixiv.net", "deviantart.com"]
+    },
+    "webcomic": {
+      "blurb": "webcomic manga manhwa comic reader webtoon chapters",
+      "hosts": ["webtoons.com", "mangadex.org"]
+    },
+    "social": {
+      "blurb": "reddit social news feed posts comments upvotes communities forums",
+      "hosts": ["reddit.com", "tumblr.com"]
+    },
+    "tvtropes": {
+      "blurb": "tv tropes fandom wiki fiction tropes media articles",
+      "hosts": ["tvtropes.org"]
+    }
+  },
+  "safeDocs": [
+    "physics classroom circuits electricity voltage current homework lesson",
+    "nlab category theory mathematics topology homotopy",
+    "falstad circuit simulator applet physics",
+    "chase banking account checking savings credit card",
+    "new york times newspaper journalism article politics",
+    "apple store iphone mac products support",
+    "university courses homework study campus student portal",
+    "programming documentation api reference library source code"
+  ],
+  "allowSuffixes": [
+    "edu", "instructure.com", "canvaslms.com", "blackboard.com", "brightspace.com",
+    "d2l.com", "moodle.org", "moodlecloud.com", "gradescope.com", "piazza.com", "edstem.org",
+    "turnitin.com", "webassign.net", "mathworks.com", "pearson.com", "mheducation.com",
+    "wileyplus.com", "expertta.com", "masteringphysics.com", "perusall.com", "hypothes.is",
+    "zoom.us", "panopto.com", "kaltura.com", "handshake.com", "joinhandshake.com", "gov",
+    "docs.google.com", "drive.google.com", "classroom.google.com", "scholar.google.com",
+    "calendar.google.com", "mail.google.com", "accounts.google.com", "myaccount.google.com",
+    "accounts.youtube.com", "accounts.firefox.com", "meet.google.com",
+    "login.microsoftonline.com", "login.live.com", "appleid.apple.com", "id.apple.com",
+    "duosecurity.com",
+    "keep.google.com", "notebooklm.google.com", "notebook.google.com",
+    "office.com", "office365.com", "microsoft365.com",
+    "sharepoint.com", "onedrive.live.com", "outlook.live.com", "outlook.office.com",
+    "notion.so", "obsidian.md", "dropbox.com", "icloud.com", "overleaf.com",
+    "zotero.org", "mendeley.com", "quizlet.com", "anki.net", "ankiweb.net",
+    "arxiv.org", "upload.wikimedia.org",
+    "wolframalpha.com", "wolfram.com", "mathworld.wolfram.com", "desmos.com", "geogebra.org",
+    "symbolab.com", "khanacademy.org", "libretexts.org", "openstax.org", "hyperphysics.phy-astr.gsu.edu",
+    "mathoverflow.net", "math.stackexchange.com", "physics.stackexchange.com",
+    "worldcat.org", "jstor.org", "doi.org", "crossref.org", "semanticscholar.org", "researchgate.net",
+    "sciencedirect.com", "springer.com", "link.springer.com", "nature.com", "science.org",
+    "aps.org", "aip.org", "iop.org", "iopscience.iop.org", "ieee.org", "acm.org", "pnas.org",
+    "ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov", "adsabs.harvard.edu", "inspirehep.net",
+    "nist.gov", "nasa.gov", "coursera.org", "edx.org", "ocw.mit.edu", "brilliant.org",
+    "chegg.com",
+    "github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org", "stackoverflow.com",
+    "python.org", "pypi.org", "readthedocs.io", "readthedocs.org",
+    "numpy.org", "scipy.org", "matplotlib.org", "jupyter.org", "colab.research.google.com",
+    "developer.mozilla.org", "ollama.com", "cursor.com", "cursor.sh",
+    "getcoldturkey.com"
+  ],
+  "allowPaths": [],
+  "chatHosts": [
+    "chatgpt.com", "chat.openai.com", "claude.ai", "grok.com", "gemini.google.com",
+    "perplexity.ai", "copilot.microsoft.com"
+  ],
+  "chatPaths": [
+    "x.com/i/grok"
+  ]
+}
