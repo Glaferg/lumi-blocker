@@ -119,7 +119,7 @@ def normalize_record(rec, when=None):
         "confidence": conf,
         "category": _clip(rec.get("category"), "category"),
         "action": action,
-        "version": _clip(rec.get("version") or "1.9.2.0", "version"),
+        "version": _clip(rec.get("version") or "1.9.2.1", "version"),
         "shadow": shadow,
     }
     if rec.get("exception"):

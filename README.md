@@ -2,7 +2,7 @@
 
 Lumi is a Firefox add-on that helps you stay on task. During a focus session you set, it closes distracting tabs — the sites you listed, and sites that look like them — and can show a calm message instead.
 
-Version 1.9.2.0.
+Version 1.9.2.0, with signed add-on 1.9.2.1 (same code and a clean default profile).
 
 ## Privacy
 
@@ -18,7 +18,7 @@ You can change every setting after setup.
 
 ### Firefox add-on
 
-Download the signed add-on from the [latest GitHub release](https://github.com/Glaferg/lumi-blocker/releases/latest): `lumi-focus-1.9.2.0-signed.xpi`.
+Download the signed add-on from the [latest GitHub release](https://github.com/Glaferg/lumi-blocker/releases/latest): `lumi-focus-1.9.2.1-signed.xpi`.
 
 Open it in Firefox (File → Open File, or drag it onto `about:addons`). Firefox will ask you to confirm the install.
 

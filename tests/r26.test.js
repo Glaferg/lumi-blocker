@@ -14,8 +14,8 @@ test("version strings agree on 1.8.67", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "extension/manifest.json"), "utf8"));
   const mcp = fs.readFileSync(path.join(ROOT, "host/mcp_server.py"), "utf8");
   const installer = fs.readFileSync(path.join(ROOT, "installer/Install Lumi.command"), "utf8");
-  assert.strictEqual(manifest.version, "1.9.2.0");
-  assert.match(mcp, /"version":\s*"1\.9\.2\.0"/);
+  assert.strictEqual(manifest.version, "1.9.2.1");
+  assert.match(mcp, /"version":\s*"1\.9\.2\.1"/);
   assert.match(installer.split("\n")[1], /1\.9\.2\.0/);
   assert.ok(!fs.existsSync(path.join(ROOT, "extension/installer")), "installers are not inside the add-on");
   const removed = ["wikipedia.org", "wikimedia.org", "archive.org", "gutenberg.org", "google.com",

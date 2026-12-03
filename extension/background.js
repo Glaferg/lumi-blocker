@@ -853,7 +853,7 @@ let rid = 0;
 const hostWaiters = new Map();
 function hostEvent(type, args) { try { port && port.postMessage({ type, args }); } catch (e) { /* port gone */ } }
 function lumiVersion() {
-  try { return (browser.runtime.getManifest() || {}).version || "1.9.2.0"; } catch (e) { return "1.9.2.0"; }
+  try { return (browser.runtime.getManifest() || {}).version || "1.9.2.1"; } catch (e) { return "1.9.2.1"; }
 }
 function isSearchDecisionUrl(url) {
   const host = W.hostOf(url || "");

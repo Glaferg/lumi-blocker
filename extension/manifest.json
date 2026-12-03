@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lumi Focus",
-  "version": "1.9.2.0",
+  "version": "1.9.2.1",
   "description": "Closes distracting tabs during a watch you set, including sites similar to your list, and can show a calm message. Code written with thanks to Grok Bot.",
   "browser_specific_settings": {
     "gecko": {

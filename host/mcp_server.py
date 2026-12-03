@@ -25,7 +25,7 @@ cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("fctl_cli_
 _loader.exec_module(cli)
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "firefox-ctl", "version": "1.9.2.0"}
+SERVER = {"name": "firefox-ctl", "version": "1.9.2.1"}
 
 TOOLS = [
     {"name": "start_watch", "description": "Start a watch, or extend one that is already running. A running watch only grows.",
