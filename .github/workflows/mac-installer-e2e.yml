@@ -1,0 +1,57 @@
+# Throwaway branch ci/mac-installer-e2e only.
+# Drives the published v1.9.2.0 Install-Lumi-mac.zip / Uninstall-Lumi-mac.zip
+# GUIs on a fresh GitHub-hosted macOS runner. Does not build or change the installer.
+name: macOS installer e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/mac-installer-e2e
+
+concurrency:
+  group: mac-installer-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-e2e:
+    name: GUI install on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record runner info
+        run: |
+          set -x
+          date
+          sw_vers
+          uname -a
+          sysctl -n machdep.cpu.brand_string || true
+          sysctl -n hw.optional.arm64 || true
+          df -h
+          echo "HOME=$HOME USER=$(id) DISPLAY=${DISPLAY:-}"
+          ls /Applications | head
+          test -d /Applications/Ollama.app && echo 'HAS /Applications/Ollama.app' || echo 'no /Applications/Ollama.app'
+          test -d "$HOME/Applications/Ollama.app" && echo "HAS $HOME/Applications/Ollama.app" || echo 'no ~/Applications/Ollama.app'
+          test -d "$HOME/Library/Application Support/Firefox" && echo 'HAS Firefox profile dir' || echo 'no Firefox support dir'
+          command -v ollama || echo 'no ollama on PATH'
+          echo "WindowServer: $(pgrep -l WindowServer || true)"
+
+      - name: Run released macOS installer end to end
+        run: bash .github/scripts/mac-installer-e2e.sh
+        env:
+          LUMI_RELEASE_TAG: v1.9.2.0
+
+      - name: Upload e2e artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-installer-e2e-${{ matrix.os }}
+          path: ${{ runner.temp }}/lumi-e2e/
+          if-no-files-found: error
+          retention-days: 14
