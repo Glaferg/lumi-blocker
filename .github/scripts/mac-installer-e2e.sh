@@ -49,7 +49,19 @@ phase_end() {
 }
 
 ui() {
-  /usr/bin/osascript -l JavaScript "$UI_JS" "$@"
+  # Bound every JXA call so a hung ObjC bridge cannot stall the job.
+  perl -e 'alarm 20; exec @ARGV' /usr/bin/osascript -l JavaScript "$UI_JS" "$@"
+}
+
+# 'open' of a quarantined unsigned app hung the first run for over an hour.
+open_timeout() {
+  local path="$1" secs="${2:-12}"
+  log "open (timeout ${secs}s): $path"
+  if perl -e 'alarm shift; exec @ARGV' "$secs" /usr/bin/open "$path" >>"${LOGS}/open.log" 2>&1; then
+    return 0
+  fi
+  log "open timed out or failed (exit $?) for $path"
+  return 1
 }
 
 dump_windows() {
@@ -206,7 +218,9 @@ fi
 ls -la "${WORK}/install" "${WORK}/uninstall" | tee "${LOGS}/unzip-ls.txt"
 pass "ditto extracted both apps"
 # Reveal in Finder so we can judge the icon the user would see.
-open -R "$APP" || true
+# Timed; open -R returned quickly on the first run, but do not risk a hang.
+perl -e 'alarm shift; exec @ARGV' 15 /usr/bin/open -R "$APP" >>"${LOGS}/open.log" 2>&1 || log "open -R timed out"
+
 sleep 3
 shot "01-finder-install-app"
 phase_end
@@ -244,13 +258,17 @@ else
 fi
 
 # Try launching while still quarantined, to capture the user-facing dialog.
+# Close Finder first so the dialog is not hidden. Never let open block the job.
+perl -e 'alarm 15; exec @ARGV' osascript -e 'tell application "Finder" to close every window' 2>/dev/null || true
+sleep 1
 shot "02-before-quarantined-open"
-open "$APP" || true
-sleep 4
+open_timeout "$APP" 15 || true
+sleep 3
 shot "03-quarantined-open"
 dump_windows "quarantined-open"
 # Dismiss the Gatekeeper agent without clicking 'Move to Trash'.
 killall CoreServicesUIAgent 2>/dev/null || true
+killall UserNotificationCenter 2>/dev/null || true
 sleep 1
 
 xattr -dr com.apple.quarantine "$APP" || true
@@ -284,7 +302,7 @@ phase_end
 ############################################
 phase_start "launch-installer-gui"
 # Close Finder windows so they do not cover the installer.
-osascript -e 'tell application "Finder" to close every window' 2>/dev/null || true
+perl -e 'alarm 15; exec @ARGV' osascript -e 'tell application "Finder" to close every window' 2>/dev/null || true
 sleep 1
 shot "04-desktop-before-launch"
 
@@ -293,7 +311,7 @@ WIN_ID=""
 launch_once() {
   LAUNCHES=$((LAUNCHES + 1))
   log "open Install Lumi.app (attempt ${LAUNCHES})"
-  open "$APP"
+  open_timeout "$APP" 15 || true
 }
 launch_once
 if WIN_ID="$(wait_window install 25)"; then
@@ -342,10 +360,7 @@ else
   fail "Continue did not start the install engine (no install.log)"
   shot "07-continue-failed" install
   phase_end fail
-  # Keep going only if a window is still up; otherwise exit.
-  if [[ -z "$(window_id install || true)" ]]; then
-    exit 1
-  fi
+  exit 1
 fi
 
 shot "07-after-continue" install
@@ -447,7 +462,7 @@ if [[ "$INSTALL_OK" -eq 1 ]]; then
   fi
   if [[ -n "$(window_id install || true)" ]]; then
     info "Close click did not dismiss the installer; quitting via osascript/kill"
-    osascript -e 'tell application "System Events" to set procs to (every process whose name is "Install Lumi" or name is "osascript")' 2>/dev/null || true
+    perl -e 'alarm 15; exec @ARGV' osascript -e 'tell application "System Events" to set procs to (every process whose name is "Install Lumi" or name is "osascript")' 2>/dev/null || true
     # Soft quit: find pid of installer UI.
     pkill -f 'installer-ui.js' 2>/dev/null || true
     sleep 1
@@ -584,11 +599,11 @@ shot "13-before-uninstall"
   spctl --assess --type execute -vv "$UAPP" 2>&1 || true
 } | tee "${LOGS}/spctl-uninstall.txt"
 
-open "$UAPP"
+open_timeout "$UAPP" 15 || true
 if ! wait_window uninstall 25 >/dev/null; then
   fail "uninstaller window did not appear on first open; retrying"
   shot "14-uninstall-no-window-first"
-  open "$UAPP"
+  open_timeout "$UAPP" 15 || true
   if ! wait_window uninstall 25 >/dev/null; then
     fail "uninstaller window never appeared"
     shot "14-uninstall-no-window"
