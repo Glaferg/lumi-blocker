@@ -78,6 +78,7 @@
     <input id="ai-chat-minutes" type="number" min="1" max="60" value="5"> <span>minutes</span></p>
   <h2>Check-in</h2>
   <label class="check"><input id="checkin-on" type="checkbox"> Check-in</label>
+  <p class="hint" id="checkin-level-note" hidden>Check-in runs in Thorough.</p>
   <details id="checkin-more">
     <summary>Check-in options</summary>
     <form id="checkin">
@@ -85,6 +86,7 @@
         <input id="checkin-minutes" type="number" min="1" max="240" value="10"> <span>minutes</span></p>
       <p class="row"><label for="follow-minutes">Follow up after</label>
         <input id="follow-minutes" type="number" min="0" max="240" value="0"> <span>minutes</span></p>
+      <p class="hint" id="follow-hint">0 means off. A follow-up asks again after No, or if you do not answer.</p>
       <p class="row"><label for="strike-limit">Start a focus session after</label>
         <input id="strike-limit" type="number" min="0" max="20" value="2"> <span>check-ins</span></p>
       <p class="hint" id="strike-hint">Every check-in counts, whatever you answer. A focus session starts the count over. 0 means never.</p>

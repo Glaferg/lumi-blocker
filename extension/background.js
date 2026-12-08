@@ -608,6 +608,11 @@ async function scheduleAlarm(st) {
   for (const p of st.pending || []) if (p.dueAt > now) times.push(p.dueAt);
   if (times.length) browser.alarms.create(WATCH_ALARM, { when: Math.min.apply(null, times) });
 }
+function clampStoredMinutes(raw, max) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(max, Math.round(n));
+}
 async function loadPrefs() {
   const r = await browser.storage.local.get("prefs");
   const p = r.prefs || {};
@@ -621,8 +626,8 @@ async function loadPrefs() {
     betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
     checkInOn: p.checkInOn === true || (p.checkInOn !== false && Number(p.checkInMinutes) > 0),
     checkBeforeVisit: p.checkBeforeVisit !== false,
-    checkInMinutes: Number.isFinite(Number(p.checkInMinutes)) ? Math.max(0, Number(p.checkInMinutes)) : 0,
-    followUpMinutes: Number.isFinite(Number(p.followUpMinutes)) ? Math.max(0, Number(p.followUpMinutes)) : 0,
+    checkInMinutes: clampStoredMinutes(p.checkInMinutes, 240),
+    followUpMinutes: clampStoredMinutes(p.followUpMinutes, 240),
     strikeLimit: W.strikeLimitOf(p),
     aiChatCheckOn: p.aiChatCheckOn !== false,
     aiChatCheckMinutes: W.clampChatMinutes(p.aiChatCheckMinutes == null ? W.AI_CHAT_DEFAULT_MINUTES : p.aiChatCheckMinutes),
@@ -2663,12 +2668,12 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.cmd === "set-checkin") {
       const on = msg.checkInOn === true;
-      let mins = Math.max(0, Number(msg.checkInMinutes) || 0);
+      let mins = clampStoredMinutes(msg.checkInMinutes, 240);
       if (on && mins <= 0) mins = W.CHECKIN_DEFAULT_MINUTES;
       const prefs = Object.assign({}, await loadPrefs(), {
         checkInOn: on,
         checkInMinutes: mins,
-        followUpMinutes: Math.max(0, Number(msg.followUpMinutes) || 0),
+        followUpMinutes: clampStoredMinutes(msg.followUpMinutes, 240),
         strikeLimit: W.strikeLimitFromMessage(msg, (await loadPrefs()).strikeLimit)
       });
       delete prefs.autoLock; delete prefs.autoLockWhen; delete prefs.autoLockAfter;
@@ -3002,6 +3007,18 @@ function isCheckInPage(url) {
   try { return url.startsWith(browser.runtime.getURL("checkin.html")); } catch (e) { return false; }
 }
 
+/* A page to return to after a check-in. http(s) only, with a host and no
+ * embedded user, password, or whitespace. */
+function safeReturnUrl(url) {
+  if (typeof url !== "string" || !url || /[\u0000-\u0020]/.test(url)) return "";
+  let u;
+  try { u = new URL(url); } catch (e) { return ""; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+  if (u.username || u.password) return "";
+  if (!u.hostname) return "";
+  return u.href;
+}
+
 async function showCheckIn(tab, backUrl, backTitle) {
   const back = backUrl || tab.url || "";
   await browser.storage.local.set({ ["checkin:" + tab.id]: { url: back, title: backTitle || tab.title || "" } });
@@ -3049,9 +3066,6 @@ async function presentCheckIn(tab, d, url, title, which) {
   const strikes = await loadStrikes();
   const plan = W.strikePlan(strikes.count, prefs.strikeLimit);
   if (plan.action === "session") {
-    d.shownAt = Date.now();
-    d.answered = "session";
-    followAgain(d);
     logCheckIn(Object.assign({}, d, { url, title }), "checkin strike session", null, "strikes:" + strikes.count);
     await gentleInPlace(tab, url, title, { text: W.STRIKE_TEXT, title: W.STRIKE_TITLE, tone: "blue" });
     if (!W.isActive(watchCache, Date.now())) {
@@ -3059,40 +3073,78 @@ async function presentCheckIn(tab, d, url, title, which) {
       try { await cmdHelpFocus({ minutes }); } catch (e) { /* the interrupt still shows */ }
     }
     await saveStrikes(0);
+    d.shownAt = Date.now();
+    d.answered = "session";
+    followAgain(d);
     return "session";
   }
-  await saveStrikes(plan.count);
   logCheckIn(Object.assign({}, d, { url, title }), "checkin shown", d.verdict, (which || "checkin") + ":strike " + plan.count);
   await showCheckIn(tab, url, title);
+  d.shownAt = Date.now();
+  d.answered = "";
+  await saveStrikes(plan.count);
   return "shown";
 }
 
 async function answerCheckIn(tab, answer) {
   if (!tab || !Number.isInteger(tab.id)) return { ok: false };
-  const saved = (await browser.storage.local.get("checkin:" + tab.id))["checkin:" + tab.id] || {};
+  if (answer !== "yes" && answer !== "no") return { ok: false };
+  let live;
+  try { live = await browser.tabs.get(tab.id); } catch (e) { return { ok: false }; }
+  if (!isCheckInPage(live.url || "")) return { ok: false };
+  const key = "checkin:" + tab.id;
+  const saved = (await browser.storage.local.get(key))[key] || {};
   const d = dwellByTab.get(tab.id) || {};
-  const back = saved.url || d.url || "";
+  const back = safeReturnUrl(saved.url || d.url || "");
+  try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  if (!back) return { ok: false };
   if (d.chat) {
     const rec = chatByTab.get(tab.id) || {};
     rec.since = Date.now();
     rec.showing = false;
     chatByTab.set(tab.id, rec);
   }
-  logCheckIn(Object.assign({}, d, { url: back || d.url, title: saved.title || d.title }),
+  logCheckIn(Object.assign({}, d, { url: back, title: saved.title || d.title }),
     answer === "no" ? "checkin answer no" : "checkin answer yes", null, d.chat ? "chat" : "");
   if (answer === "no") {
-    /* No judgement: back to the page, and the site counts as distracting. */
+    /* No judgement: back to the page, and the site counts as distracting.
+     * Follow-up 0 means this answer does not schedule another prompt. */
     d.answered = "no";
     d.marked = true;
-    if (back) await markDistraction(back);
-    followAgain(d);
+    await markDistraction(back);
+    if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
   } else d.answered = "yes";
   dwellByTab.set(tab.id, d);
-  try { await browser.storage.local.remove("checkin:" + tab.id); } catch (e) { /* gone */ }
-  if (back && /^https?:/i.test(back)) {
+  try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
+  return { ok: true };
+}
+
+/* Send a check-in tab back to the page it covered. Unsafe saved URLs are dropped. */
+async function returnFromCheckIn(tab) {
+  if (!tab || !Number.isInteger(tab.id)) return "";
+  const key = "checkin:" + tab.id;
+  let saved = {};
+  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
+  const d = dwellByTab.get(tab.id);
+  const back = safeReturnUrl((saved && saved.url) || (d && d.url) || "");
+  try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  if (back) {
     try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
   }
-  return { ok: true };
+  return back;
+}
+
+/* Vacation hides an open check-in. The stay keeps its start, and the prompt
+ * can show again after vacation if it is still due. */
+async function dismissOpenCheckIns() {
+  let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  for (const tab of tabs) {
+    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
+    await returnFromCheckIn(tab);
+    const d = dwellByTab.get(tab.id);
+    if (d && !d.answered) { d.shownAt = 0; d.followShown = false; }
+  }
 }
 
 /* A session started: check-in pages that are showing go back to their page
@@ -3103,14 +3155,7 @@ async function pauseCheckInsForSession() {
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
   for (const tab of tabs) {
     if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
-    let saved = {};
-    try { saved = (await browser.storage.local.get("checkin:" + tab.id))["checkin:" + tab.id] || {}; } catch (e) { saved = {}; }
-    const d = dwellByTab.get(tab.id) || {};
-    const back = saved.url || d.url || "";
-    try { await browser.storage.local.remove("checkin:" + tab.id); } catch (e) { /* gone */ }
-    if (back && /^https?:/i.test(back)) {
-      try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
-    }
+    await returnFromCheckIn(tab);
   }
   if (dwellByTab.size) { dwellByTab.clear(); }
 }
@@ -3177,14 +3222,13 @@ async function runCheckPlan(tab, d, prefs) {
     logCheckIn(d, "checkin ignored", null, "");
     try { await browser.storage.local.remove("checkin:" + tab.id); } catch (e) { /* gone */ }
     followAgain(d);
-    if (d.url && /^https?:/i.test(d.url)) {
-      try { await browser.tabs.update(tab.id, { url: d.url }); } catch (e) { /* gone */ }
+    const back = safeReturnUrl(d.url || "");
+    if (back) {
+      try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
     }
   } else if (action === "show") {
-    d.shownAt = now;
-    d.answered = "";
-    d.followShown = plan.which === "follow";
-    await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
+    const result = await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
+    if (result === "shown") d.followShown = plan.which === "follow";
   }
 }
 
@@ -3214,7 +3258,10 @@ async function tickCheckIn() {
 async function tickCheckInOnce() {
   const prefs = await loadPrefs();
   if (!W.checkInEnabled(prefs)) return;
-  if (vacationCache && (await settleVacation()) === "active") return;  // check-ins are off on vacation
+  if (vacationCache && (await settleVacation()) === "active") {
+    await dismissOpenCheckIns();
+    return;  // check-ins are off on vacation
+  }
   if (W.checkInsPaused(watchCache, Date.now())) { await pauseCheckInsForSession(); return; }
   const active = await activeTab();
   let tabs = [];
@@ -3225,7 +3272,7 @@ async function tickCheckInOnce() {
     if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
     if (isPrivateTab(tab)) continue;
     const d = dwellByTab.get(tab.id);
-    if (!d) continue;
+    if (!d) { await returnFromCheckIn(tab); continue; }
     if (active && tab.id === active.id) d.lastSeen = now;
     seen.add(tab.id);
     await runCheckPlan(tab, d, prefs);

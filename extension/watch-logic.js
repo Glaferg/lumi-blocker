@@ -920,7 +920,15 @@
   }
   function checkInMinutesOf(prefs) {
     const m = Number(prefs && prefs.checkInMinutes);
-    return m > 0 ? m : CHECKIN_DEFAULT_MINUTES;
+    if (!(m > 0)) return CHECKIN_DEFAULT_MINUTES;
+    return Math.min(240, m);
+  }
+  /* 0 means follow-up is off. A positive value is minutes until the next
+   * prompt after No, or until a silent prompt counts as no answer. */
+  function followUpMinutesOf(prefs) {
+    const m = Number(prefs && prefs.followUpMinutes);
+    if (!(m > 0)) return 0;
+    return Math.min(240, m);
   }
   function longWorkLabels(totalMs) {
     const keep = "Work " + formatDurationShort(totalMs);
@@ -932,9 +940,11 @@
    * Lead time is a measured latency, or 20s when we have not measured one. */
   /* What the 5 second check-in tick does next for the tab in front.
    * info.inFlight: a judgment for this page is already being asked.
-   * A round is the first check-in (from since, checkInMinutes) or a follow-up
-   * after No or no answer (from followSince, followUpMinutes). Near the end of
-   * a round the page is judged once; at the end the check-in shows unless the
+   * A round is the first check-in (from since, checkInMinutes) or, when
+   * follow-up minutes are above 0, a follow-up after No or no answer (from
+   * followSince). 0 leaves the prompt up until Yes or No and does not ask
+   * again. Near the end of a round the page is judged once; at the end the
+   * check-in shows unless the
    * verdict says the page is clearly work. If the answer is late, the
    * check-in shows CHECKIN_GRACE_MS after the time is up. A lost answer is
    * asked again after retryMs. */
@@ -946,13 +956,15 @@
     const checkMs = checkInMinutesOf(prefs) * 60000;
     if (!dwell.since) return { action: "idle" };
     const lead = Math.min(60000, Math.max(5000, Number(prefs.gemmaLeadMs) > 0 ? Number(prefs.gemmaLeadMs) : CHECKIN_LEAD_MS));
-    const followMs = Math.max(0, Number(prefs.followUpMinutes) || 0) * 60000 || checkMs;
+    const followMs = followUpMinutesOf(prefs) * 60000;
     const retryMs = Number(info.retryMs) > 0 ? Number(info.retryMs) : 60000;
     if (dwell.shownAt && !dwell.answered) {
+      if (!(followMs > 0)) return { action: "idle", reason: "no follow" };
       if (now - dwell.shownAt >= followMs) return { action: "ignored" };
       return { action: "idle" };
     }
     if (dwell.answered === "yes") return { action: "idle" };
+    if (!(followMs > 0) && dwell.shownAt) return { action: "idle", reason: "no follow" };
     let which, base, windowMs;
     if (!dwell.shownAt) { which = "checkin"; base = dwell.since; windowMs = checkMs; }
     else if (!dwell.followShown) { which = "follow"; base = dwell.followSince || dwell.shownAt; windowMs = followMs; }
@@ -1314,7 +1326,7 @@
     SEARCH_HOSTS, isKnownSearchEngineHost, UNDO_CLOSE_MS, dropWholeSearchExceptions, planUndoClose, liftSessionBlock,
     AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, chatCheckOn, chatDrifted, planChatScreen,
     scopeLabel, pageScopeKeys, markKey, markKeys,
-    checkInEnabled, checkInMinutesOf, checkInPlan, longWorkLabels, httpLeft,
+    checkInEnabled, checkInMinutesOf, followUpMinutesOf, checkInPlan, longWorkLabels, httpLeft,
     strikeLimitOf, strikeLimitFromMessage, strikesNow, strikePlan, checkInsPaused, STRIKE_DEFAULT, STRIKE_TITLE, STRIKE_TEXT,
     distractedPrompt, markConfirmation, blockingConfirmation, sparedSessionConfirmation, staysOpenConfirmation,
     normalizeDefaultMinutes, registrableDomain, noteSessionBlock, sessionCovers, sessionScope,
