@@ -244,15 +244,16 @@ test("No on an http page marks that site and returns, without a second strike", 
   assert.strictEqual(b.store["checkin:5"], undefined);
 });
 
-test("a failed check-in navigation does not spend a strike", async () => {
+test("a failed check-in page still spends a strike", async () => {
   const b = boot({ failUpdate: "checkin.html" });
   await settle(b);
   await send(b, { cmd: "popup-status" });
   const tab = { id: 4, url: "https://comic.test/1", title: "Comic", windowId: 1, active: true };
   b.known.set(4, tab);
-  await assert.rejects(() => b.exposed.presentCheckIn(tab, {}, tab.url, tab.title));
-  const count = b.store.checkinStrikes && b.store.checkinStrikes.count;
-  assert.ok(!count, "strike was " + count);
+  const d = {};
+  await assert.rejects(() => b.exposed.presentCheckIn(tab, d, tab.url, tab.title));
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+  assert.ok(d.shownAt > 0);
   assert.notStrictEqual(wentTo(b, 4), CHECKIN + "4");
 });
 

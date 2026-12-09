@@ -3066,23 +3066,24 @@ async function presentCheckIn(tab, d, url, title, which) {
   const strikes = await loadStrikes();
   const plan = W.strikePlan(strikes.count, prefs.strikeLimit);
   if (plan.action === "session") {
+    d.shownAt = Date.now();
+    d.answered = "session";
+    followAgain(d);
     logCheckIn(Object.assign({}, d, { url, title }), "checkin strike session", null, "strikes:" + strikes.count);
+    await saveStrikes(0);
     await gentleInPlace(tab, url, title, { text: W.STRIKE_TEXT, title: W.STRIKE_TITLE, tone: "blue" });
     if (!W.isActive(watchCache, Date.now())) {
       const minutes = Math.min(60, W.normalizeDefaultMinutes(prefs.defaultMinutes));
       try { await cmdHelpFocus({ minutes }); } catch (e) { /* the interrupt still shows */ }
     }
-    await saveStrikes(0);
-    d.shownAt = Date.now();
-    d.answered = "session";
-    followAgain(d);
     return "session";
   }
-  logCheckIn(Object.assign({}, d, { url, title }), "checkin shown", d.verdict, (which || "checkin") + ":strike " + plan.count);
-  await showCheckIn(tab, url, title);
+  /* The strike is this check-in coming due, not the page finishing its open. */
+  await saveStrikes(plan.count);
   d.shownAt = Date.now();
   d.answered = "";
-  await saveStrikes(plan.count);
+  logCheckIn(Object.assign({}, d, { url, title }), "checkin shown", d.verdict, (which || "checkin") + ":strike " + plan.count);
+  await showCheckIn(tab, url, title);
   return "shown";
 }
 
@@ -3227,8 +3228,10 @@ async function runCheckPlan(tab, d, prefs) {
       try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
     }
   } else if (action === "show") {
-    const result = await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
-    if (result === "shown") d.followShown = plan.which === "follow";
+    d.shownAt = now;
+    d.answered = "";
+    d.followShown = plan.which === "follow";
+    await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
   }
 }
 
