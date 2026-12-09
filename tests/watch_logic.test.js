@@ -463,3 +463,98 @@ test("Ctrl+Alt+S greylist never stops the search-engine check for other queries"
   assert.ok(!W.urlMatches("https://duckduckgo.com/?q=dogs", ["duckduckgo.com"], exceptions));
   assert.ok(!W.urlMatches("https://www.google.com/search?q=dogs", ["google.com"], ["google.com"]));
 });
+
+/* Lumi's Choice: one entry per site, ids never stored, one-time merge of old duplicates */
+test("opinion: a non-mixed site is stored once as its domain, whatever the page", () => {
+  for (const u of ["https://oceanfalls.net/p/10", "https://www.oceanfalls.net/p/33", "https://oceanfalls.net/characters",
+    "https://dreamgen.com/app/my/session/3f2b8c1e-1111-4222-8333-444455556666", "https://dreamgen.com/app/my/session/9"]) {
+    const k = W.opinionKey(u);
+    assert.ok(k === "oceanfalls.net" || k === "dreamgen.com", u + " -> " + k);
+  }
+  assert.strictEqual(W.opinionKey("https://blog.example.co.uk/post/9"), "example.co.uk");
+  assert.strictEqual(W.opinionKey("https://x.com/foo/status/123"), "x.com");
+});
+test("opinion: mixed-use sites keep a stable path prefix and never an id", () => {
+  assert.strictEqual(W.opinionKey("https://www.reddit.com/r/memes/comments/1abc23/title"), "reddit.com/r/memes");
+  assert.strictEqual(W.opinionKey("https://github.com/a/b/issues/12"), "github.com/a/b");
+  assert.strictEqual(W.opinionKey("https://en.wikipedia.org/wiki/Rick_and_Morty"), "en.wikipedia.org/wiki/rick_and_morty");
+  assert.strictEqual(W.opinionKey("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "youtube.com/watch?v=dqw4w9wgxcq");
+  assert.strictEqual(W.opinionKey("https://www.youtube.com/watch?v=123456"), null, "a numeric id alone is not stored, and /watch is never widened");
+  assert.strictEqual(W.opinionKey("https://www.youtube.com/"), null);
+  assert.strictEqual(W.opinionKey("https://example.org/s/3f2b8c1e-1111-4222-8333-444455556666"), "example.org");
+  for (const u of ["https://www.reddit.com/r/a/comments/99/x", "https://github.com/o/r/pull/3f2b8c1e1111"]) {
+    assert.ok(!/\d{6,}|[0-9a-f]{8}-/.test(W.opinionKey(u)), u);
+  }
+});
+test("opinion: a mixed-use entry is never widened to the whole site", () => {
+  assert.ok(!W.opinionHits("https://www.reddit.com/r/funny/comments/1/x", "reddit.com/r/memes"));
+  assert.ok(W.opinionHits("https://www.reddit.com/r/memes/comments/1/x", "reddit.com/r/memes"));
+  assert.strictEqual(W.opinionMixed("youtube.com"), true);
+  assert.strictEqual(W.opinionMixed("oceanfalls.net"), false);
+  assert.strictEqual(W.opinionMixed("x.com"), false);
+});
+test("opinion migration: merges per-page duplicates into one host entry and keeps counts", () => {
+  const list = [];
+  for (let i = 10; i <= 33; i++) list.push("oceanfalls.net/p/" + i);
+  list.push("oceanfalls.net/characters");
+  for (let i = 0; i < 6; i++) list.push("dreamgen.com/app/my/session/" + ["3f2b8c1e-1111-4222-8333-44445555666", "a", "b", "c", "d", "e"][i] + i);
+  list.push("reddit.com/r/memes/comments/123/x", "reddit.com/r/memes", "reddit.com/r/funny", "youtube.com/watch?v=99", "tapas.io");
+  const r = W.migrateOpinion(list, { "oceanfalls.net/p/10": 3 });
+  assert.deepStrictEqual(r.list, ["oceanfalls.net", "dreamgen.com", "reddit.com/r/memes", "reddit.com/r/funny", "tapas.io"]);
+  assert.strictEqual(r.counts["oceanfalls.net"], 24 + 1 + 2, "24 pages + characters, with the saved count of 3 for one");
+  assert.strictEqual(r.counts["dreamgen.com"], 6);
+  assert.strictEqual(r.counts["reddit.com/r/memes"], 2);
+  assert.ok(r.changed);
+  const again = W.migrateOpinion(r.list, r.counts);
+  assert.deepStrictEqual(again.list, r.list);
+  assert.deepStrictEqual(again.counts, r.counts);
+  assert.strictEqual(again.changed, false, "running it twice changes nothing");
+});
+test("opinion list groups by site for the Options page", () => {
+  const g = W.groupOpinion(["oceanfalls.net", "reddit.com/r/memes", "reddit.com/r/funny", "en.wikipedia.org/wiki/spin"], { "oceanfalls.net": 12 });
+  assert.deepStrictEqual(g.map(x => [x.site, x.entries.length, x.total]), [["oceanfalls.net", 1, 12], ["reddit.com", 2, 2], ["wikipedia.org", 1, 1]]);
+});
+
+/* The allowed list: Yes on a check-in allows a site; mixed-use sites only allow a page or path */
+test("allowed: a non-mixed site is allowed once as its domain, and covers its pages and subdomains", () => {
+  let a = { sites: [], pages: [] };
+  let r = W.allowAdd(a, "https://www.oceanfalls.net/p/10"); a = r.allowed;
+  assert.deepStrictEqual(a.sites, ["oceanfalls.net"]); assert.ok(r.changed);
+  r = W.allowAdd(a, "https://oceanfalls.net/characters"); a = r.allowed;
+  assert.deepStrictEqual(a.sites, ["oceanfalls.net"], "deduped by host"); assert.ok(!r.changed);
+  assert.ok(W.allowCovers("https://oceanfalls.net/anything/else", a));
+  assert.ok(W.allowCovers("https://forum.oceanfalls.net/", a));
+  assert.ok(!W.allowCovers("https://oceanfalls.org/", a));
+});
+test("allowed: mixed-use sites never allow the whole host", () => {
+  let a = { sites: [], pages: [] };
+  for (const u of ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.reddit.com/r/learnpython/comments/9/x", "https://en.wikipedia.org/wiki/Spin"]) a = W.allowAdd(a, u).allowed;
+  assert.deepStrictEqual(a.sites, []);
+  assert.strictEqual(a.pages.length, 3);
+  assert.ok(W.allowCovers("https://www.reddit.com/r/learnpython/top", a));
+  assert.ok(!W.allowCovers("https://www.reddit.com/r/funny/", a));
+  assert.ok(!W.allowCovers("https://www.youtube.com/watch?v=other", a));
+  assert.ok(!W.allowCovers("https://en.wikipedia.org/wiki/Hellraiser", a));
+  // a whole-host entry for a mixed site (an import, say) is ignored
+  assert.ok(!W.allowCovers("https://www.youtube.com/watch?v=other", { sites: ["youtube.com"], pages: [] }));
+  assert.strictEqual(W.allowAdd({ sites: [], pages: [] }, "https://www.youtube.com/").changed, false, "a bare home page is not a page");
+  assert.ok(!/\d{6,}/.test(a.pages.join(" ")));
+});
+test("allowed: x.com and sign-in pages are never allowed", () => {
+  assert.strictEqual(W.allowEntryFor("https://x.com/home"), null);
+  assert.strictEqual(W.allowEntryFor("http://localhost:3000/"), null);
+  assert.strictEqual(W.allowEntryFor("about:blank"), null);
+});
+test("allowed: I'm distracted takes the site or page back off", () => {
+  let a = { sites: ["oceanfalls.net", "tapas.io"], pages: ["reddit.com/r/learnpython", "reddit.com/r/askscience"] };
+  let r = W.allowRemoveFor(a, "https://oceanfalls.net/p/3");
+  assert.deepStrictEqual(r.allowed.sites, ["tapas.io"]); assert.ok(r.changed);
+  r = W.allowRemoveFor(r.allowed, "https://www.reddit.com/r/learnpython/comments/1/x");
+  assert.deepStrictEqual(r.allowed.pages, ["reddit.com/r/askscience"]);
+  r = W.allowRemoveFor(r.allowed, "https://example.org/");
+  assert.ok(!r.changed);
+});
+test("allowed: the Options list is one row per host", () => {
+  const g = W.groupAllowed({ sites: ["tapas.io", "oceanfalls.net"], pages: ["reddit.com/r/a", "reddit.com/r/b", "en.wikipedia.org/wiki/spin"] });
+  assert.deepStrictEqual(g.map(x => [x.site, x.entries.length]), [["oceanfalls.net", 1], ["reddit.com", 2], ["tapas.io", 1], ["wikipedia.org", 1]]);
+});

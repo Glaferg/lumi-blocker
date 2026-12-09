@@ -14,14 +14,25 @@
    * Assets needed on that release (built by tools/release-zip.js):
    *   Install-Lumi-mac.zip      Install Lumi.app + Install Lumi.command
    *   Install-Lumi-windows.zip  the CI-built Windows "Lumi Setup" zip
-   * Users never see this address: Lumi downloads the file and saves it to
-   * Downloads as "Install Lumi.zip".
+   * 2.1.0: no background download (antivirus blocked it). The helper screen shows a
+   * plain link to releases/latest/download/<asset>, so the newest installer for this
+   * platform downloads straight from GitHub and nobody lands on the release page.
    */
   const LUMI_RELEASES = "https://github.com/Glaferg/lumi-blocker/releases/latest/download/";
   const RELEASE_ASSETS = { mac: "Install-Lumi-mac.zip", win: "Install-Lumi-windows.zip" };
   function releaseAssetUrl(os) {
     const id = normalizePlatform(os);
     return RELEASE_ASSETS[id] ? LUMI_RELEASES + RELEASE_ASSETS[id] : "";
+  }
+  /* After the onboarding survey sends someone here, send them back to finish. */
+  function onboardingResume(search) {
+    const q = new URLSearchParams(String(search || "").replace(/^\?/, ""));
+    if (q.get("from") !== "onboarding") return "";
+    if (q.get("next") === "sorter") {
+      const size = q.get("size") || "100";
+      return "sorter.html?from=onboarding&size=" + encodeURIComponent(size);
+    }
+    return "onboarding.html#done";
   }
 
   const SCREENS = [
@@ -51,22 +62,22 @@
     {
       id: "install",
       lumi: "blue",
-      heading: "I need a small helper app. OK to download it?",
+      heading: "I need a small helper app.",
       lines: [
         { text: "It installs Ollama, the free app that runs Gemma on this computer, and gets Gemma ready" },
         { text: "It lets Lumi talk to Gemma, and nothing else on this computer changes" },
-        { text: "I'll save it to your Downloads. You open it there, so nothing runs until you say so", mute: true },
+        { text: "It goes to your Downloads. Nothing runs until you open it", mute: true },
         { text: "You can remove it later", mute: true }
       ],
-      button: "Yes, download it",
-      download: true
+      link: "Click link to download the installer!",
+      button: "Press Enter to continue"
     },
     {
       id: "getting",
       lumi: "dashed",
       heading: "Getting ready",
       lines: [
-        { text: "Double-click Install Lumi.zip in Downloads, then open the Install Lumi folder and double-click Install Lumi.app." },
+        { text: "Open Install-Lumi-mac.zip in Downloads, then double-click Install Lumi.app." },
         { text: "If macOS says it can't check the app, open System Settings > Privacy & Security, choose Open Anyway, then open Install Lumi.app again." }
       ],
       crossfade: true,
@@ -107,7 +118,7 @@
       return SCREENS.map(function (s) {
         if (s.id !== "getting") return s;
         return Object.assign({}, s, { lines: [
-          { text: "Double-click Install Lumi.zip in Downloads, then open the folder and double-click Install Lumi." },
+          { text: "Open Install-Lumi-windows.zip in Downloads, choose Extract all, then double-click Install Lumi." },
           { text: "If Windows blocks it, choose More info and Run anyway." }
         ] });
       });
@@ -134,7 +145,10 @@
 
   function createInstaller(env) {
     env = env || {};
-    const screens = screensFor(env.platform);
+    const screens = screensFor(env.platform).map(function (s) {
+      if (s.id === "ready" && env.readyButton) return Object.assign({}, s, { button: env.readyButton });
+      return s;
+    });
     let index = 0;
     let introduced = false;
     let downloaded = false;
@@ -152,6 +166,8 @@
         button: s.button,
         lumiFades: !introduced,
         crossfade: !!s.crossfade && index > 0,
+        link: s.link || "",
+        linkUrl: s.link ? releaseAssetUrl(env.platform) : "",
         index: index
       };
     }
@@ -192,7 +208,10 @@
     async function advance() {
       const s = cur();
       if (s.wait) return snapshot();
-      if (s.id === "ready") return snapshot();
+      if (s.id === "ready") {
+        if (env.onFinished) await env.onFinished();
+        return snapshot();
+      }
       if (s.download && !downloaded) {
         downloaded = true;
         try { if (env.download) await env.download(); }
@@ -226,6 +245,7 @@
   const api = {
     SCREENS: SCREENS, LUMI: LUMI, createInstaller: createInstaller,
     LUMI_RELEASES: LUMI_RELEASES, RELEASE_ASSETS: RELEASE_ASSETS, releaseAssetUrl: releaseAssetUrl,
+    onboardingResume: onboardingResume,
     normalizePlatform: normalizePlatform, screensFor: screensFor, blockedHint: blockedHint
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -284,8 +304,20 @@
         lines.appendChild(p);
         beats.push(p);
       }
+      if (state.link && state.linkUrl) {
+        const p = document.createElement("p");
+        p.className = "beat link-line";
+        const a = document.createElement("a");
+        a.id = "installer-link";
+        a.className = "installer-link";
+        a.href = state.linkUrl;
+        a.textContent = state.link;
+        p.appendChild(a);
+        lines.appendChild(p);
+        beats.push(p);
+      }
       go.textContent = state.button;
-      go.className = "beat";
+      go.className = "lumi-fill beat";
       beats.push(go);
       const total = 1500;
       const fade = 650;
@@ -328,24 +360,6 @@
       return { helper: helper, gemma: gemma };
     }
 
-    async function liveDownload() {
-      let os = "mac";
-      try {
-        if (browserApi && browserApi.runtime && browserApi.runtime.getPlatformInfo) {
-          os = normalizePlatform(await browserApi.runtime.getPlatformInfo());
-        }
-      } catch (e) { os = "mac"; }
-      const url = releaseAssetUrl(os);
-      if (!url) return;
-      // Only after the user said yes on the helper screen.
-      await browserApi.downloads.download({
-        url: url,
-        filename: "Install Lumi.zip",
-        saveAs: false,
-        conflictAction: "uniquify"
-      });
-    }
-
     let painted = "";
     function show(state) {
       if (!state) return;
@@ -361,13 +375,19 @@
           platform = (await browserApi.runtime.getPlatformInfo()).os;
         }
       } catch (e) { platform = "mac"; }
+      /* Screenshots and tests on other systems can ask for the Mac or Windows steps. */
+      const asked = new URLSearchParams(location.search).get("platform");
+      if (asked === "mac" || asked === "win") platform = asked;
+      const resume = onboardingResume(location.search);
       const machine = createInstaller({
         platform: platform,
         probe: liveProbe,
-        download: liveDownload,
+        download: null,
         setLevel: (level) => browserApi.runtime.sendMessage({ cmd: "set-level", level: level }),
         pause: () => new Promise(r => setTimeout(r, 1600)),
-        onScreen: show
+        onScreen: show,
+        readyButton: resume ? "Continue setup" : "",
+        onFinished: resume ? () => { window.location.href = resume; } : null
       });
       show(machine.start());
       return machine;
@@ -378,11 +398,12 @@
       show(await machine.advance());
     }
     go.addEventListener("click", onAdvance);
+    const onLink = (e) => !!(e.target && e.target.closest && e.target.closest("#installer-link"));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") onAdvance();
+      if (e.key === "Enter" && !onLink(e)) onAdvance();
     });
     stage.addEventListener("click", (e) => {
-      if (e.target === go || go.contains(e.target)) return;
+      if (e.target === go || go.contains(e.target) || onLink(e)) return;
       onAdvance();
     });
     setInterval(async () => {

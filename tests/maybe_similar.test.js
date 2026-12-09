@@ -1144,3 +1144,60 @@ test("1.9.2.0: private windows get no check-ins and add no strikes", async () =>
   assert.strictEqual(boot.held.length, 0, "no question to Gemma");
   assert.strictEqual(boot.store.checkinStrikes.count, 1);
 });
+
+test("2.0.1: Yes on a check-in allows the site (profile.focusSites, the sorter's F record); strikes are untouched", async () => {
+  const boot = bootThorough(() => {});
+  await settleBoot(boot);
+  boot.store.prefs = Object.assign({}, boot.store.prefs, { level: "light" });
+  boot.store.checkinStrikes = { count: 1, session: (boot.store.watch && boot.store.watch.startedAt) || 0 };
+  boot.known.set(5, { id: 5, url: "moz-extension://lumi/checkin.html?tab=5", title: "Check-in" });
+  boot.store["checkin:5"] = { url: "https://www.oceanfalls.net/p/10", title: "Chapter 10" };
+  const r = await send(boot, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 5 } });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(JSON.stringify(boot.store.profile.focusSites), '["oceanfalls.net"]');
+  assert.ok(!(boot.store.settings.sites || []).includes("oceanfalls.net"), "Yes never touches the watch list");
+  assert.strictEqual(boot.store.checkinStrikes.count, 0, "2.1.0: Yes takes one strike off");
+  // a second Yes on another page of that site adds nothing new
+  boot.known.set(6, { id: 6, url: "moz-extension://lumi/checkin.html?tab=6", title: "Check-in" });
+  boot.store["checkin:6"] = { url: "https://oceanfalls.net/characters", title: "Characters" };
+  await send(boot, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 6 } });
+  assert.strictEqual(JSON.stringify(boot.store.profile.focusSites), '["oceanfalls.net"]');
+  const list = await send(boot, { cmd: "allowed-list" });
+  assert.strictEqual(JSON.stringify(list.groups.map(g => g.site)), '["oceanfalls.net"]');
+  // No takes it back off and marks the site
+  boot.known.set(7, { id: 7, url: "moz-extension://lumi/checkin.html?tab=7", title: "Check-in" });
+  boot.store["checkin:7"] = { url: "https://oceanfalls.net/p/11", title: "Chapter 11" };
+  await send(boot, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 7 } });
+  assert.ok(!boot.store.profile.focusSites.includes("oceanfalls.net"));
+  assert.ok(boot.store.settings.sites.includes("oceanfalls.net"));
+});
+
+test("2.0.1: Yes on a mixed-use site allows only that page or path, and Remove takes it off", async () => {
+  const boot = bootThorough(() => {});
+  await settleBoot(boot);
+  boot.store.prefs = Object.assign({}, boot.store.prefs, { level: "light" });
+  for (const [id, url] of [[5, "https://www.reddit.com/r/learnpython/comments/123/how-do-i"], [6, "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]]) {
+    boot.known.set(id, { id, url: "moz-extension://lumi/checkin.html?tab=" + id, title: "Check-in" });
+    boot.store["checkin:" + id] = { url, title: "t" };
+    await send(boot, { cmd: "checkin-answer", answer: "yes" }, { tab: { id } });
+  }
+  const sites = (boot.store.profile && boot.store.profile.focusSites) || [];
+  assert.ok(!sites.includes("reddit.com") && !sites.includes("youtube.com"), JSON.stringify(sites));
+  assert.strictEqual(JSON.stringify(boot.store.settings.allowedPages), '["reddit.com/r/learnpython","youtube.com/watch?v=dqw4w9wgxcq"]');
+  const list = await send(boot, { cmd: "allowed-list" });
+  assert.strictEqual(JSON.stringify(list.groups.map(g => g.site)), '["reddit.com","youtube.com"]');
+  await send(boot, { cmd: "allowed-remove", kind: "page", entry: "reddit.com/r/learnpython" });
+  assert.strictEqual(JSON.stringify(boot.store.settings.allowedPages), '["youtube.com/watch?v=dqw4w9wgxcq"]');
+});
+
+test("2.0.1: the I'm distracted button takes the page's site off the allowed list", async () => {
+  const seeded = Object.assign(require(path.join(EXT, "similar-logic.js")).emptyProfile(), { focusSites: ["tv.test", "keep.test"] });
+  const boot = bootThorough(() => {}, { store: { profile: seeded } });
+  await settleBoot(boot);
+  boot.store.prefs = Object.assign({}, boot.store.prefs, { level: "light" });
+  boot.known.set(9, { id: 9, active: true, url: "https://tv.test/ep", title: "Episode" });
+  const r = await send(boot, { cmd: "im-distracted" });
+  assert.ok(r && r.ok !== false, JSON.stringify(r));
+  assert.ok(!boot.store.profile.focusSites.includes("tv.test"), JSON.stringify(boot.store.profile.focusSites));
+  assert.ok(boot.store.profile.focusSites.includes("keep.test"));
+});

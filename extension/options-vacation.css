@@ -11,8 +11,8 @@ body.vacation { color: #F3EEFF; }
 body.vacation .hint, body.vacation .lead { color: #D1C4FF; }
 body.vacation button { background: #FF80AB; border-color: #FF80AB; color: #2A1B6E; }
 body.vacation button.quiet { background: transparent; border-color: #6FCBF5; color: #F3EEFF; }
-body.vacation input { background: #1E1438; border-color: #6FCBF5; color: #F3EEFF; }
+body.vacation input, body.vacation select { background: #1E1438; border-color: #6FCBF5; color: #F3EEFF; }
 body.vacation details summary { color: #6FCBF5; }
 
-.vacation-left { margin: -0.4rem 0 1rem; font-size: 1.05rem; color: #D1C4FF; font-variant-numeric: tabular-nums; }
+.vacation-left { font-variant-numeric: tabular-nums; }
 .vacation-left[hidden] { display: none; }

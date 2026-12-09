@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lumi Focus settings</title>
+<link rel="stylesheet" href="lumi-buttons.css">
 <link rel="stylesheet" href="options.css">
 <link rel="stylesheet" href="options-vacation.css">
 </head>
@@ -20,89 +21,175 @@
     <button type="submit">Save</button>
   </form>
   <p id="saved" class="hint" hidden>Saved.</p>
-  <h2>Detection</h2>
-  <p>Light is the word check. Balanced runs the small model in the extension. Thorough also asks Gemma on this computer when a page is still unsure.</p>
-  <fieldset id="levels">
-    <label><input type="radio" name="level" value="light"> Light</label>
-    <label><input type="radio" name="level" value="balanced"> Balanced</label>
-    <label><input type="radio" name="level" value="thorough"> Thorough <i id="gemma-light" class="gemma-light" hidden role="img"></i></label>
-  </fieldset>
-  <h2>Lumi's Opinion</h2>
-  <p>When Thorough is sure a site is distracting, Lumi remembers it here. Close tab is the usual result. Gentle interrupt is a separate choice under Blocking strictness. Your own list still closes outright. Always-allowed sites and sign-in pages stay open.</p>
-  <label class="check"><input id="opinion-on" type="checkbox" checked> Use Lumi's Opinion</label>
-  <fieldset id="strictness">
-    <legend>Blocking strictness</legend>
-    <label><input type="radio" name="strictness" value="close" checked> Close tab</label>
-    <label><input type="radio" name="strictness" value="gentle"> Gentle interrupt</label>
-  </fieldset>
-  <p id="opinion-line"></p>
-  <p class="row">
-    <button id="opinion-show" type="button">Show list</button>
-    <button id="opinion-clear" type="button" class="quiet">Reset</button>
-  </p>
-  <ul id="opinion-list" hidden></ul>
-  <h2>Distraction profile</h2>
-  <p>Pages you mark, and pages a watch closes, teach a local profile. It keeps word weights and a center point, never the page itself. A page you bring back right after a close counts a little the other way.</p>
-  <p id="profile-line"></p>
-  <button id="reset" type="button">Reset distraction profile</button>
-  <h2>Calibration</h2>
-  <p>Load a calibration file to add sites and word weights. Nothing is replaced, and the calm list stays as it is. Export writes your profile in the same file.</p>
-  <p class="row">
-    <button id="load-cal" type="button">Load calibration file</button>
-    <button id="export-cal" type="button">Export profile</button>
-  </p>
-  <input id="cal-file" type="file" accept="application/json,.json" hidden>
-  <p id="cal-error" class="hint" hidden></p>
-  <section id="cal-preview" hidden>
-    <h3>Preview</h3>
-    <div id="cal-preview-body"></div>
-    <p class="row">
-      <button id="cal-apply" type="button">Add to your profile</button>
-      <button id="cal-cancel" type="button" class="quiet">Not now</button>
-    </p>
+  <section class="section" id="sec-detection">
+    <h2>Detection</h2>
+    <p>Light is the word check. Balanced runs the small model in the extension. Thorough also asks Gemma on this computer when a page is still unsure.</p>
+    <fieldset id="levels">
+      <label><input type="radio" name="level" value="light"> Light</label>
+      <label><input type="radio" name="level" value="balanced"> Balanced</label>
+      <label><input type="radio" name="level" value="thorough"> Thorough <i id="gemma-light" class="gemma-light" hidden role="img"></i></label>
+    </fieldset>
   </section>
-  <p id="cal-done" class="hint" hidden></p>
-  <h2>Before you visit</h2>
-  <label class="check"><input id="cover-on" type="checkbox" checked> Check Distracting Pages before I Visit</label>
-  <h2>When a session ends</h2>
-  <label class="check" id="timer-done-label"><input id="timer-done-on" type="checkbox"> Interrupt when timer is done</label>
-  <h2>Search</h2>
-  <label class="check" id="search-results-label"><input id="search-results-on" type="checkbox" checked> Check search engine results for distractions</label>
-  <h2>Shadow mode</h2>
-  <p>When this is on, Lumi still judges pages and writes every search-engine decision to a local log on this Mac, but it does not close tabs. It is off unless you turn it on.</p>
-  <label class="check" id="shadow-mode-label"><input id="shadow-mode-on" type="checkbox"> Shadow mode (log decisions, do not close tabs)</label>
-  <p class="hint">Log path: ~/Library/Logs/Lumi/decisions-YYYY-MM-DD.jsonl. A week of logs: <code>firefox-ctl decisions-summary</code>.</p>
-  <h2>AI chats</h2>
-  <label class="check" id="ai-chat-label"><input id="ai-chat-on" type="checkbox" checked> Check AI chats for distraction</label>
-  <p class="row"><label for="ai-chat-minutes">Check every</label>
-    <input id="ai-chat-minutes" type="number" min="1" max="60" value="5"> <span>minutes</span></p>
-  <h2>Check-in</h2>
-  <label class="check"><input id="checkin-on" type="checkbox"> Check-in</label>
-  <p class="hint" id="checkin-level-note" hidden>Check-in runs in Thorough.</p>
-  <details id="checkin-more">
-    <summary>Check-in options</summary>
-    <form id="checkin">
-      <p class="row"><label for="checkin-minutes">Time on site before check-in</label>
-        <input id="checkin-minutes" type="number" min="1" max="240" value="10"> <span>minutes</span></p>
-      <p class="row"><label for="follow-minutes">Follow up after</label>
-        <input id="follow-minutes" type="number" min="0" max="240" value="0"> <span>minutes</span></p>
-      <p class="hint" id="follow-hint">0 means off. A follow-up asks again after No, or if you do not answer.</p>
-      <p class="row"><label for="strike-limit">Start a focus session after</label>
-        <input id="strike-limit" type="number" min="0" max="20" value="2"> <span>check-ins</span></p>
-      <p class="hint" id="strike-hint">No, or no answer, counts. Yes does not. A focus session starts the count over. 0 means never.</p>
-      <button type="submit" id="save-checkin">Save check-in</button>
-    </form>
-  </details>
-  <h2>Beta Test Mode</h2>
-  <label class="check"><input id="beta-on" type="checkbox"> Beta Test Mode</label>
-  <p class="row"><label for="beta-id">Code</label>
-    <input id="beta-id" type="text" autocomplete="off"></p>
-  <p id="beta-note" class="hint" hidden></p>
-  <h2>Shortcuts</h2>
-  <p>These can be changed in Firefox. Open Add-ons, choose the gear, then Manage Extension Shortcuts.</p>
-  <p id="gemma-path" class="hint">Gemma path: extension</p>
-  <ul id="keys"></ul>
-  <p class="hint">The usual keys are Ctrl+Alt+Period to mark a page, Ctrl+Alt+Comma for Help me focus, and Ctrl+Alt+S for Not a distraction. On a Mac those are Control+Option+Period, Control+Option+Comma, and Control+Option+S, so they stay off the Command shortcuts Firefox already uses.</p>
+  <p class="row retake-row"><button id="retake-survey" type="button" class="lumi-fill">Retake onboarding survey</button></p>
+  <section class="section" id="sec-opinion">
+    <h2>Lumi's Opinion</h2>
+    <p>When Thorough is sure a site is distracting, Lumi remembers it here. Close tab is the usual result. Gentle interrupt is a separate choice under Blocking strictness. Your own list still closes outright. Always-allowed sites and sign-in pages stay open.</p>
+    <label class="check"><input id="opinion-on" type="checkbox" checked> Use Lumi's Opinion</label>
+    <fieldset id="strictness">
+      <legend>Blocking strictness</legend>
+      <label><input type="radio" name="strictness" value="close" checked> Close tab</label>
+      <label><input type="radio" name="strictness" value="gentle"> Gentle interrupt</label>
+    </fieldset>
+    <p id="opinion-line"></p>
+    <p class="row">
+      <button id="opinion-show" type="button">Show list</button>
+      <button id="opinion-clear" type="button" class="quiet">Reset</button>
+    </p>
+    <ul id="opinion-list" hidden></ul>
+  </section>
+  <section class="section" id="sec-allowed">
+    <h2>Allowed sites</h2>
+    <p>When you answer Yes to "Are you on track?", Lumi stops checking in about that site. Sites you mark as work while sorting are here too. Mixed sites like YouTube, Reddit and Wikipedia only allow the page or path you said Yes to. "I'm distracted" takes a site off this list.</p>
+    <p id="allowed-line"></p>
+    <p class="row">
+      <button id="allowed-show" type="button">Show list</button>
+      <button id="allowed-clear" type="button" class="quiet">Reset</button>
+    </p>
+    <ul id="allowed-list" hidden></ul>
+  </section>
+  <section class="section" id="sec-profile">
+    <div class="heading-row">
+      <h2>Distraction profile</h2>
+      <span class="pills profile-pills">
+        <button id="sort-history" type="button">Sort More Sites!</button>
+        <button id="reset" type="button" class="lumi-outline">Reset distraction profile</button>
+      </span>
+    </div>
+    <p>Pages you mark, sites you sort, and pages a watch closes teach a local profile. It keeps word weights and a center point, never the page itself. A page you bring back right after a close counts a little the other way.</p>
+    <p id="profile-line"></p>
+    <p id="sorter-line" class="hint"></p>
+    <label class="check"><input id="sorter-titles" type="checkbox" checked> Keep a few page titles on this computer (up to 3 per site)</label>
+    <p class="row"><button id="sorter-forget" type="button" class="quiet">Forget what I taught Lumi</button></p>
+    <h3>Calibration file</h3>
+    <p class="hint">Add sites and word weights from a calibration file. Nothing is replaced. Export writes your profile in the same format.</p>
+    <p class="row">
+      <button id="load-cal" type="button" class="quiet">Load calibration file</button>
+      <button id="export-cal" type="button" class="quiet">Export profile</button>
+    </p>
+    <input id="cal-file" type="file" accept="application/json,.json" hidden>
+    <p id="cal-error" class="hint" hidden></p>
+    <section id="cal-preview" hidden>
+      <h3>Preview</h3>
+      <div id="cal-preview-body"></div>
+      <p class="row">
+        <button id="cal-apply" type="button">Add to your profile</button>
+        <button id="cal-cancel" type="button" class="quiet">Not now</button>
+      </p>
+    </section>
+    <p id="cal-done" class="hint" hidden></p>
+  </section>
+  <section class="section" id="sec-pauses">
+    <h2>Mindful pauses</h2>
+    <p>Lumi slows you down at these moments.</p>
+    <div class="pause" id="pause-checkin">
+      <div class="pause-head">
+        <label class="check"><input id="checkin-on" type="checkbox"> When I've been on the same page a long time</label>
+        <button type="button" class="fold" data-fold="pause-checkin-body" aria-expanded="false">Show</button>
+      </div>
+      <div class="pause-body" id="pause-checkin-body" hidden>
+        <p class="hint" id="checkin-level-note" hidden>Check-in runs in Thorough.</p>
+        <form id="checkin">
+          <div id="checkin-more">
+            <p class="row"><label for="checkin-minutes">Time on site before check-in</label>
+              <input id="checkin-minutes" type="number" min="1" max="240" value="10"> <span>minutes</span></p>
+            <p class="row"><label for="follow-minutes">Follow up after</label>
+              <input id="follow-minutes" type="number" min="0" max="240" value="0"> <span>minutes</span></p>
+            <p class="hint" id="follow-hint">A follow-up asks again after No, or if you do not answer. 0 means off.</p>
+            <p class="row"><label for="strike-limit">Start a focus session after</label>
+              <input id="strike-limit" type="number" min="0" max="20" value="2"> <span>check-ins</span></p>
+            <p class="hint" id="strike-hint">No, or no answer, counts. Yes does not. A focus session starts the count over. 0 means never.</p>
+          </div>
+          <button type="submit" id="save-checkin">Save check-in</button>
+        </form>
+      </div>
+    </div>
+    <div class="pause" id="pause-timer">
+      <div class="pause-head">
+        <label class="check" id="timer-done-label"><input id="timer-done-on" type="checkbox"> After the timer is done</label>
+        <button type="button" class="fold" data-fold="pause-timer-body" aria-expanded="false">Show</button>
+      </div>
+      <div class="pause-body" id="pause-timer-body" hidden>
+        <p class="hint">When a session ends, Lumi gently asks you to stand and stretch.</p>
+      </div>
+    </div>
+    <div class="pause" id="pause-cover">
+      <div class="pause-head">
+        <label class="check"><input id="cover-on" type="checkbox" checked> Before a distracting page</label>
+        <button type="button" class="fold" data-fold="pause-cover-body" aria-expanded="false">Show</button>
+      </div>
+      <div class="pause-body" id="pause-cover-body" hidden>
+        <p class="hint">Lumi covers a page that looks distracting for a moment before you see it.</p>
+        <div id="cover-more">
+          <p class="row"><label for="cover-pause">Pause</label>
+            <select id="cover-pause">
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+              <option value="15" selected>15 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+            </select></p>
+        </div>
+      </div>
+    </div>
+    <div class="pause" id="pause-search">
+      <div class="pause-head">
+        <label class="check" id="search-results-label"><input id="search-results-on" type="checkbox" checked> Before search engine results</label>
+        <button type="button" class="fold" data-fold="pause-search-body" aria-expanded="false">Show</button>
+      </div>
+      <div class="pause-body" id="pause-search-body" hidden>
+        <p class="hint">Slows down distractions in the results.</p>
+      </div>
+    </div>
+    <div class="pause" id="pause-chat">
+      <div class="pause-head">
+        <label class="check" id="ai-chat-label"><input id="ai-chat-on" type="checkbox" checked> On distracting AI chats</label>
+        <button type="button" class="fold" data-fold="pause-chat-body" aria-expanded="false">Show</button>
+      </div>
+      <div class="pause-body" id="pause-chat-body" hidden>
+        <div id="ai-chat-more">
+          <p class="row"><label for="ai-chat-minutes">Check every</label>
+            <select id="ai-chat-minutes">
+              <option value="1">1 minute</option>
+              <option value="2">2 minutes</option>
+              <option value="3">3 minutes</option>
+              <option value="5" selected>5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">60 minutes</option>
+            </select></p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="sec-keys">
+    <h2>Shortcuts</h2>
+    <p>These can be changed in Firefox. Open Add-ons, choose the gear, then Manage Extension Shortcuts.</p>
+    <p id="gemma-path" class="hint">Gemma path: extension</p>
+    <ul id="keys"></ul>
+    <p class="hint">The usual keys are Ctrl+Alt+Period to mark a page, Ctrl+Alt+Comma for Help me focus, and Ctrl+Alt+S for Not a distraction. On a Mac those are Control+Option+Period, Control+Option+Comma, and Control+Option+S, so they stay off the Command shortcuts Firefox already uses.</p>
+  </section>
+  <section class="danger-zone">
+    <p class="row"><button id="delete-all" type="button" class="danger">Delete all settings and lists</button></p>
+    <div id="delete-confirm" class="danger-confirm" hidden>
+      <p>This deletes Lumi's settings, your lists and everything Lumi has learned in this browser. It can't be undone. Cold Turkey and your Firefox data are not touched.</p>
+      <p class="row">
+        <button id="delete-yes" type="button" class="danger solid">Yes, delete everything</button>
+        <button id="delete-no" type="button" class="quiet">Keep my settings</button>
+      </p>
+    </div>
+    <p id="delete-done" class="hint" hidden>Deleted. Lumi is starting fresh.</p>
+  </section>
 </main>
 <script src="watch-logic.js"></script>
 <script src="similar-logic.js"></script>

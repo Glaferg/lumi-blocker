@@ -34,11 +34,18 @@ function boot(opts) {
     runtime: {
       getURL: (p) => "moz-extension://lumi/" + String(p).replace(/^\//, ""),
       getManifest: () => ({ version: "1.9.2.1" }),
-      connectNative: () => ({
-        postMessage(msg) { if (msg && msg.type === "logDecision") logs.push(msg.args); },
-        onMessage: { addListener() {} },
-        onDisconnect: { addListener() {} }
-      }),
+      connectNative: () => {
+        let host = null;
+        return {
+          postMessage(msg) {
+            if (msg && msg.type === "logDecision") logs.push(msg.args);
+            /* 2.0.1+: Yes on a check-in saves the profile, which waits for the host's answer. */
+            if (msg && msg.type === "profile" && host) host({ type: "profileResult", rid: msg.rid, result: { ok: true } });
+          },
+          onMessage: { addListener(fn) { host = fn; } },
+          onDisconnect: { addListener() {} }
+        };
+      },
       onMessage: { addListener(fn) { messages.push(fn); } },
       sendMessage() { return Promise.resolve(); }
     },
@@ -104,7 +111,7 @@ function boot(opts) {
     __lumiExpose(x) { exposed = x; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "starter-deck.js", "sorter-logic.js", "onboarding-logic.js", "focus-logic.js", "judge-queue.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   api.exposed = exposed;

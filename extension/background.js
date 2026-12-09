@@ -622,17 +622,19 @@ async function loadPrefs() {
     approvalMode: p.approvalMode === "lumi" ? "lumi" : "wait",
     lumiOpinionOn: p.lumiOpinionOn !== false,
     blockingStrictness: p.blockingStrictness === "gentle" ? "gentle" : "close",
-    betaTest: p.betaTest === true,
+    /* 2.1.0: Beta Test Mode and Shadow mode left Settings, so they stay off after an upgrade. */
+    betaTest: false,
     betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
     checkInOn: p.checkInOn === true || (p.checkInOn !== false && Number(p.checkInMinutes) > 0),
     checkBeforeVisit: p.checkBeforeVisit !== false,
+    coverPauseSeconds: W.clampCoverSeconds(p.coverPauseSeconds == null ? W.COVER_DEFAULT_SECONDS : p.coverPauseSeconds),
     checkInMinutes: clampStoredMinutes(p.checkInMinutes, 240),
     followUpMinutes: clampStoredMinutes(p.followUpMinutes, 240),
     strikeLimit: W.strikeLimitOf(p),
     aiChatCheckOn: p.aiChatCheckOn !== false,
     aiChatCheckMinutes: W.clampChatMinutes(p.aiChatCheckMinutes == null ? W.AI_CHAT_DEFAULT_MINUTES : p.aiChatCheckMinutes),
     searchResultsCheckOn: p.searchResultsCheckOn !== false,
-    shadowMode: p.shadowMode === true,
+    shadowMode: false,
     timerDoneInterrupt: p.timerDoneInterrupt === true
   };
   if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
@@ -858,7 +860,7 @@ let rid = 0;
 const hostWaiters = new Map();
 function hostEvent(type, args) { try { port && port.postMessage({ type, args }); } catch (e) { /* port gone */ } }
 function lumiVersion() {
-  try { return (browser.runtime.getManifest() || {}).version || "1.9.2.1"; } catch (e) { return "1.9.2.1"; }
+  try { return (browser.runtime.getManifest() || {}).version || "1.9.2.0"; } catch (e) { return "1.9.2.0"; }
 }
 function isSearchDecisionUrl(url) {
   const host = W.hostOf(url || "");
@@ -1300,9 +1302,15 @@ async function focusKeeps(url, title, patterns, pageWords, confidence, category,
 }
 
 const COVER_BUDGET_MS = 15000;
-const COVER_WATCHDOG_MS = 20000;
+function coverBudgetMs() {
+  const s = prefsCache && prefsCache.coverPauseSeconds;
+  return (W.clampCoverSeconds(s == null ? W.COVER_DEFAULT_SECONDS : s) * 1000) || COVER_BUDGET_MS;
+}
+function coverWatchdogMs() {
+  return coverBudgetMs() + 5000;
+}
 /* A tab already open at the start has no cover to dismiss, so the host
- * may take as long as a cold model load. A covered check still stops at 15s. */
+ * may take as long as a cold model load. A covered check still stops at the pause. */
 const OPEN_TAB_WAIT_MS = 90000;
 const COVER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="60" fill="#6A8CAF"/><line x1="44" y1="36" x2="56" y2="56" stroke="#E5E9F0" stroke-width="21" stroke-linecap="round"/><line x1="78" y1="28" x2="89" y2="46" stroke="#E5E9F0" stroke-width="20" stroke-linecap="round"/></svg>';
 function coverCode() {
@@ -1404,7 +1412,7 @@ function armCoverWatchdog(tabId) {
   clearCoverWatchdog(tabId);
   const saved = coverNav.get(tabId) || "";
   const fire = () => { fireCoverWatchdog(tabId); };
-  const handle = setTimeout(fire, COVER_WATCHDOG_MS);
+  const handle = setTimeout(fire, coverWatchdogMs());
   coverWatchdog.set(tabId, { handle, fire, url: saved });
 }
 
@@ -1512,7 +1520,7 @@ async function judgeStrict(tab, patterns, exceptions, prior, stamp, opts) {
   const mode = opts && opts.cover === false ? "none" : await showCover(tab);
   if (mode === "page") armCoverWatchdog(tab.id);
   const started = Date.now();
-  const waitMs = gold ? 60000 : (mode === "none" ? OPEN_TAB_WAIT_MS : COVER_BUDGET_MS);
+  const waitMs = gold ? 60000 : (mode === "none" ? OPEN_TAB_WAIT_MS : coverBudgetMs());
   const budgetLeft = () => waitMs - (Date.now() - started);
   let r;
   let hostFailed = false;
@@ -1675,11 +1683,31 @@ async function rememberOpinion(url, result) {
   const settings = await loadSettings();
   if (!settings) return;
   if (S.listedUrl(url, settings.sites || [])) return;
-  const key = W.sessionScope(url, settings.sites || [], { allowSuffixes: (data && data.allowSuffixes) || [] });
+  // One entry per site. Mixed-use sites keep a page-level entry, never an id.
+  const key = W.opinionKey(url);
   if (!key) return;
   const list = settings.lumiOpinion || [];
-  if (S.listedUrl(url, list) || list.indexOf(key) !== -1) return;
-  await saveSettings(Object.assign({}, settings, { lumiOpinion: list.concat([key]) }));
+  const counts = Object.assign({}, settings.opinionCounts || {});
+  if (list.indexOf(key) !== -1) {
+    counts[key] = (Number(counts[key]) || 1) + 1;
+    await saveSettings(Object.assign({}, settings, { opinionCounts: counts }));
+    return;
+  }
+  if (S.listedUrl(url, list)) return;
+  counts[key] = 1;
+  await saveSettings(Object.assign({}, settings, { lumiOpinion: list.concat([key]), opinionCounts: counts }));
+}
+/* One time: merge the per-page entries older versions stored into one entry per site, keeping counts. */
+async function migrateOpinionList(force) {
+  const done = (await browser.storage.local.get("opinionMigrated")).opinionMigrated;
+  if (done && !force) return;
+  const settings = await loadSettings();
+  if (settings && Array.isArray(settings.lumiOpinion) && settings.lumiOpinion.length) {
+    const r = W.migrateOpinion(settings.lumiOpinion, settings.opinionCounts || {});
+    const keep = Object.assign({}, settings, { lumiOpinion: r.list, opinionCounts: r.counts });
+    if (r.changed || !settings.opinionCounts) await saveSettings(keep);
+  }
+  await browser.storage.local.set({ opinionMigrated: 1 });
 }
 async function judgeLocal(tab, patterns, level, exceptions, opts) {
   const data = await loadProfileData();
@@ -2125,6 +2153,7 @@ async function cmdClassify(a) {
   return Object.assign({ id: tab.id, title: tab.title || "", dryRun: true }, v);
 }
 
+
 browser.alarms.onAlarm.addListener(al => {
   if (al.name === WATCH_ALARM) expireIfDue();
   if (al.name === VACATION_ALARM) settleVacation().catch(() => {});
@@ -2357,6 +2386,8 @@ async function pageSample(tab) {
 async function applyMark(plan, tab, now) {
   if (plan.settings) await saveSettings(plan.settings);
   if (plan.profile) await saveProfile(plan.profile);
+  // "I'm distracted" takes the site (or page) off the allowed list again.
+  if (tab && tab.url) { try { await removeAllowFor(tab.url); } catch (e) { /* marking still happens */ } }
   if (plan.watch && plan.watch !== watchCache) {
     await saveWatch(plan.watch);
     await scheduleAlarm(plan.watch);
@@ -2491,6 +2522,24 @@ async function cmdCalibration(msg) {
 browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const run = async () => {
     if (!msg || !msg.cmd) throw new Error("missing command");
+    if (msg.cmd === "onboarding-state") {
+      const ob = setupCache || await loadSetup();
+      return { ok: true, setup: ob, done: setupDone(), prefs: await loadPrefs(), settings: await loadSettings(), sorter: await loadSorterRecord(),
+        helper: !!port, gemma, platform: (await browser.runtime.getPlatformInfo().catch(() => ({}))).os || "" };
+    }
+    if (msg.cmd === "onboarding-save") {
+      return { ok: true, setup: await saveSetup({ answers: cleanAnswers(msg.answers), step: typeof msg.step === "string" ? msg.step.slice(0, 20) : "" }) };
+    }
+    if (msg.cmd === "onboarding-apply") return cmdOnboardingApply(msg);
+    if (msg.cmd === "onboarding-finish") {
+      return { ok: true, setup: await saveSetup({ done: true, skipped: msg.skipped === true, doneAt: Date.now() }) };
+    }
+    if (msg.cmd === "onboarding-reset") return { ok: true, setup: await saveSetup({ done: false, skipped: false }) };
+    if (msg.cmd === "sorter-embed") return cmdSorterEmbed(msg);
+    if (msg.cmd === "sorter-apply") return cmdSorterApply(msg);
+    if (msg.cmd === "sorter-forget") return cmdSorterForget();
+    if (msg.cmd === "sorter-keep-titles") return cmdSorterKeepTitles(msg.on !== false);
+    if (msg.cmd === "sorter-state") return { ok: true, sorter: await loadSorterRecord(), settings: await ensureSettings(), profile: await loadProfile(), level: (await loadPrefs()).level };
     if (msg.cmd === "popup-status") {
       requestGemma();
       await settleVacation();
@@ -2639,9 +2688,26 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return prefs;
     }
     if (msg.cmd === "set-cover") {
-      const prefs = Object.assign({}, await loadPrefs(), { checkBeforeVisit: msg.on !== false });
+      const cur = await loadPrefs();
+      const prefs = Object.assign({}, cur, {
+        checkBeforeVisit: msg.on !== false,
+        coverPauseSeconds: W.clampCoverSeconds(msg.seconds == null ? cur.coverPauseSeconds : msg.seconds)
+      });
       await savePrefs(prefs);
       return prefs;
+    }
+    if (msg.cmd === "remove-exception") {
+      return cmdApproval({ action: "request", what: "unallow", arg: msg.host || "" });
+    }
+    if (msg.cmd === "add-exception") {
+      return cmdApproval({ action: "request", what: "allow", arg: msg.host || "" });
+    }
+    if (msg.cmd === "clear-exceptions") {
+      const settings = await loadSettings() || { sites: [], exceptions: [], similar: true };
+      const list = (settings.exceptions || []).slice();
+      let last = { ok: true, exceptions: [] };
+      for (const host of list) last = await cmdApproval({ action: "request", what: "unallow", arg: host });
+      return Object.assign({ ok: true }, last, { cleared: list.length });
     }
     if (msg.cmd === "set-ai-chat") {
       const prefs = Object.assign({}, await loadPrefs(), {
@@ -2687,12 +2753,28 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!settings) return { ok: true, lumiOpinion: [] };
       const host = String(msg.host || "").trim().toLowerCase().replace(/^www\./, "");
       const list = (settings.lumiOpinion || []).filter(h => h !== host);
-      await saveSettings(Object.assign({}, settings, { lumiOpinion: list }));
+      const counts = Object.assign({}, settings.opinionCounts || {}); delete counts[host];
+      await saveSettings(Object.assign({}, settings, { lumiOpinion: list, opinionCounts: counts }));
+      return { ok: true, lumiOpinion: list };
+    }
+    if (msg.cmd === "migrate-opinion") { await migrateOpinionList(true); return { ok: true, lumiOpinion: ((await loadSettings()) || {}).lumiOpinion || [] }; }
+    if (msg.cmd === "allowed-check") return { ok: true, allowed: await isAllowedPage(String(msg.url || "")) };
+    if (msg.cmd === "allowed-list") return { ok: true, groups: W.groupAllowed(await allowedNow()) };
+    if (msg.cmd === "allowed-remove") { await removeAllowEntry(msg.kind === "page" ? "page" : "site", msg.entry); return { ok: true, groups: W.groupAllowed(await allowedNow()) }; }
+    if (msg.cmd === "remove-opinion-site") {
+      const settings = await loadSettings();
+      if (!settings) return { ok: true, lumiOpinion: [] };
+      const site = String(msg.site || "").trim().toLowerCase().replace(/^www\./, "");
+      const groups = W.groupOpinion(settings.lumiOpinion || [], settings.opinionCounts || {});
+      const gone = new Set(((groups.find(g => g.site === site) || {}).entries || []).map(e => e.entry));
+      const list = (settings.lumiOpinion || []).filter(h => !gone.has(h));
+      const counts = Object.assign({}, settings.opinionCounts || {}); gone.forEach(h => { delete counts[h]; });
+      await saveSettings(Object.assign({}, settings, { lumiOpinion: list, opinionCounts: counts }));
       return { ok: true, lumiOpinion: list };
     }
     if (msg.cmd === "clear-opinion") {
       const settings = await loadSettings();
-      if (settings) await saveSettings(Object.assign({}, settings, { lumiOpinion: [] }));
+      if (settings) await saveSettings(Object.assign({}, settings, { lumiOpinion: [], opinionCounts: {} }));
       return { ok: true, lumiOpinion: [] };
     }
     if (msg.cmd === "not-distraction") {
@@ -2703,6 +2785,12 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.cmd === "installer-status") {
       await probeOllamaShow({ force: true });
       return { helper: !!port, gemma, path: "extension" };
+    }
+    if (msg.cmd === "delete-all") {
+      /* Only Lumi's own extension storage. Never Cold Turkey, never Firefox data. */
+      await browser.storage.local.clear();
+      setTimeout(() => { try { browser.runtime.reload(); } catch (e) { /* stays cleared */ } }, 600);
+      return { ok: true };
     }
     if (msg.cmd === "preview-calibration" || msg.cmd === "apply-calibration" || msg.cmd === "export-calibration")
       return cmdCalibration(msg);
@@ -3030,6 +3118,7 @@ async function markDistraction(url) {
   if (data && S.allowReason(data, url, extraAllow)) return;
   const keys = W.markKeys(url);
   if (!keys.length) return;
+  try { await removeAllowFor(url); } catch (e) { /* marking still happens */ }
   const settings = await loadSettings() || { sites: [], exceptions: [], similar: true };
   let sites = (settings.sites || []).slice();
   let changed = false;
@@ -3087,6 +3176,60 @@ async function presentCheckIn(tab, d, url, title, which) {
   return "shown";
 }
 
+/* The allowed list: sites in profile.focusSites (the sorter's F writes the same record) and, for mixed-use
+ * sites, page entries in settings.allowedPages. Yes allows, "I'm distracted" or No takes it back. */
+async function allowedNow() {
+  const profile = await loadProfile();
+  const settings = (await loadSettings()) || {};
+  return { sites: (profile && profile.focusSites) || [], pages: settings.allowedPages || [] };
+}
+async function isAllowedPage(url) {
+  try { return W.allowCovers(url, await allowedNow()); } catch (e) { return false; }
+}
+async function allowFromCheckIn(url) {
+  if (!url || !/^https?:/i.test(url)) return;
+  const data = await loadProfileData();
+  if (data && S.allowReason(data, url, extraAllow)) return;      // already always open
+  const cur = await allowedNow();
+  const r = W.allowAdd(cur, url);
+  if (!r.changed) return;
+  if (r.entry.kind === "site") {
+    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    profile.focusSites = r.allowed.sites;
+    await saveProfile(profile);
+  } else {
+    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
+  }
+}
+async function removeAllowFor(url) {
+  if (!url || !/^https?:/i.test(url)) return false;
+  const cur = await allowedNow();
+  const r = W.allowRemoveFor(cur, url);
+  if (!r.changed) return false;
+  if (r.allowed.sites.length !== cur.sites.length) {
+    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    profile.focusSites = r.allowed.sites;
+    await saveProfile(profile);
+  }
+  if (r.allowed.pages.length !== cur.pages.length) {
+    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
+  }
+  return true;
+}
+async function removeAllowEntry(kind, entry) {
+  const e = String(entry || "").toLowerCase();
+  if (kind === "site") {
+    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    profile.focusSites = (profile.focusSites || []).filter(h => String(h).toLowerCase() !== e);
+    await saveProfile(profile);
+  } else {
+    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await saveSettings(Object.assign({}, settings, { allowedPages: (settings.allowedPages || []).filter(p => String(p).toLowerCase() !== e) }));
+  }
+}
+
 async function answerCheckIn(tab, answer) {
   if (!tab || !Number.isInteger(tab.id)) return { ok: false };
   if (answer !== "yes" && answer !== "no") return { ok: false };
@@ -3113,10 +3256,11 @@ async function answerCheckIn(tab, answer) {
      * The strike stays: it was counted when this check-in came due. */
     d.answered = "no";
     d.marked = true;
-    await markDistraction(back);
+    if (back) await markDistraction(back);
     if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
   } else {
     d.answered = "yes";
+    if (!d.chat) { try { await allowFromCheckIn(back); } catch (e) { /* the answer still counts */ } }
     const cur = await loadStrikes();
     await saveStrikes(W.strikeAfterYes(cur.count));
   }
@@ -3293,6 +3437,10 @@ async function tickCheckInOnce() {
   const host = W.hostOf(url);
   const site = W.registrableDomain(host) || host;
   const prev = dwellByTab.get(active.id);
+  if (await isAllowedPage(url)) {                // allowed by a past Yes (or F): no check-ins for it
+    if (prev) await clearCheckIn(active.id);
+    return;
+  }
   const stepped = W.stepCheckInDwell(prev, {
     site, url, page, title: active.title || "", host, now,
     sibling: (!prev || prev.site !== site) ? siblingDwell(active.id, site) : null
@@ -3395,6 +3543,145 @@ async function tickChatScreen() {
   } catch (e) { /* a chat glance cannot affect page screening */ }
 }
 
+
+/* ---------- setup, welcome interview and history sorter (2.0.1) ---------- */
+let setupCache = null;
+function setupDone() { return !setupCache || setupCache.done === true; }
+function applyPopupForSetup() {
+  try { browser.browserAction.setPopup({ popup: setupDone() ? "popup.html" : "welcome.html" }); } catch (e) { /* headless */ }
+}
+async function loadSetup() {
+  const r = await browser.storage.local.get(["onboarding", "prefs", "settings", "watch"]);
+  let ob = r.onboarding;
+  if (!ob) {
+    /* Anyone who used Lumi before 2.0.1 is already set up. */
+    if (r.prefs || r.settings || r.watch) {
+      ob = { version: 1, done: true, legacy: true, at: Date.now() };
+      try { await browser.storage.local.set({ onboarding: ob }); } catch (e) { /* kept in memory */ }
+    } else ob = { version: 1, done: false };
+  }
+  setupCache = ob;
+  applyPopupForSetup();
+  return ob;
+}
+async function saveSetup(patch) {
+  const cur = setupCache || (await loadSetup());
+  const next = Object.assign({ version: 1 }, cur, patch);
+  setupCache = next;
+  await browser.storage.local.set({ onboarding: next });
+  applyPopupForSetup();
+  return next;
+}
+function cleanAnswers(a) {
+  const out = {};
+  if (!a || typeof a !== "object") return out;
+  for (const q of OnboardingLogic.QUESTIONS) {
+    const v = a[q.id];
+    if (q.kind === "multi") {
+      if (Array.isArray(v)) out[q.id] = v.filter(x => q.options.some(o => o.id === x)).slice(0, 10);
+    } else if (typeof v === "string" && q.options.some(o => o.id === v)) out[q.id] = v;
+  }
+  return out;
+}
+/* The person may change a suggestion on the review screen, so the page sends the final values. */
+async function cmdOnboardingApply(msg) {
+  const answers = cleanAnswers(msg.answers);
+  const sug = Object.assign(OnboardingLogic.settingsFor(answers), msg.settings && typeof msg.settings === "object" ? msg.settings : {});
+  const cur = await loadPrefs();
+  const on = sug.checkInOn === true;
+  let mins = Math.max(0, Math.min(240, Math.floor(Number(sug.checkInMinutes) || 0)));
+  if (on && mins <= 0) mins = W.CHECKIN_DEFAULT_MINUTES;
+  const prefs = Object.assign({}, cur, {
+    defaultMinutes: W.normalizeDefaultMinutes(sug.defaultMinutes),
+    blockingStrictness: sug.blockingStrictness === "gentle" ? "gentle" : "close",
+    checkInOn: on,
+    checkInMinutes: on ? mins : 0,
+    followUpMinutes: 0,
+    strikeLimit: W.strikeLimitFromMessage({ strikeLimit: sug.strikeLimit }, cur.strikeLimit),
+    searchResultsCheckOn: sug.searchResultsCheckOn !== false,
+    timerDoneInterrupt: sug.timerDoneInterrupt === true,
+    checkBeforeVisit: sug.checkBeforeVisit !== false
+  });
+  delete prefs.autoLock; delete prefs.autoLockWhen; delete prefs.autoLockAfter;
+  await savePrefs(prefs);
+  syncCheckTimer(prefs);
+  let added = [];
+  const hosts = Array.isArray(msg.starter) ? msg.starter.map(h => String(h).toLowerCase().trim()).filter(Boolean).slice(0, 80) : [];
+  if (hosts.length) {
+    const data = await loadProfileData();
+    const settings = Object.assign({ sites: [], exceptions: [], similar: true, lumiOpinion: [] }, await ensureSettings());
+    const have = new Set((settings.sites || []).map(x => String(x).toLowerCase()));
+    const sites = (settings.sites || []).slice();
+    for (const h of hosts) {
+      if (!/^[a-z0-9.\-]+$/.test(h) || have.has(h) || S.allowReason(data, "https://" + h + "/")) continue;
+      sites.push(h); added.push(h);
+    }
+    if (added.length) await saveSettings(Object.assign({}, settings, { sites }));
+  }
+  await saveSetup({ answers, appliedAt: Date.now(), tier: sug.tier });
+  return { ok: true, prefs: await loadPrefs(), added, tier: sug.tier };
+}
+async function cmdSorterEmbed(msg) {
+  const prefs = await loadPrefs();
+  const texts = (Array.isArray(msg.texts) ? msg.texts : []).slice(0, 400).map(t => String(t || "").slice(0, 600));
+  if (prefs.level === "light") return { ok: true, vectors: texts.map(() => null), model: false };
+  if (!embedReady && !embedFailed) ensureWorker();
+  const vectors = [];
+  for (const t of texts) vectors.push(await cachedEmbed(t));
+  return { ok: true, vectors, model: !embedFailed && !!extractor };
+}
+async function loadSorterRecord() {
+  const r = await browser.storage.local.get("sorter");
+  return r.sorter && r.sorter.version === 1 ? r.sorter : null;
+}
+async function cmdSorterApply(msg) {
+  const data = await loadProfileData();
+  const settings = await ensureSettings();
+  const profile = await loadProfile();
+  const prior = await loadSorterRecord();
+  const cardsById = {};
+  for (const c of (Array.isArray(msg.cards) ? msg.cards : []).slice(0, 2000)) {
+    if (c && typeof c.id === "string") cardsById[c.id] = {
+      id: c.id, kind: c.kind, host: String(c.host || ""), titles: (c.titles || []).slice(0, 5).map(t => String(t).slice(0, 90)),
+      title: c.title ? String(c.title).slice(0, 90) : "", text: c.text ? String(c.text).slice(0, 80) : "", path: c.path ? String(c.path).slice(0, 44) : "",
+      sensitive: !!c.sensitive
+    };
+  }
+  const decisions = (Array.isArray(msg.decisions) ? msg.decisions : []).slice(0, 2000).filter(d => d && typeof d.id === "string" && cardsById[d.id] && SorterLogic.LABELS.indexOf(d.label) >= 0)
+    .map(d => ({ id: d.id, kind: d.kind, host: String(d.host || ""), label: d.label, accepted: !!d.accepted, quick: !!d.quick, at: Number(d.at) || Date.now(), url: d.url ? String(d.url).slice(0, 300) : "" }));
+  const out = SorterLogic.planApply(decisions, cardsById, {
+    settings, profile, data, now: Date.now(), keepTitles: msg.keepTitles !== false,
+    watch: new Set(Array.isArray(msg.watch) ? msg.watch.slice(0, 200) : []), prior
+  });
+  await saveProfile(out.profile);
+  if ((await loadPrefs()).level !== "light") await warmExemplarCache(out.profile, data, out.settings.sites);
+  await saveSettings(out.settings);
+  await browser.storage.local.set({ sorter: out.record });
+  const st = await loadWatch();
+  if (W.isActive(st, Date.now()) && out.addedNow.length) {
+    const grown = W.growPatterns(st, out.addedNow);
+    if (grown.added) { await saveWatch(grown.state); await sweep(); }
+  }
+  return { ok: true, added: out.addedNow, skippedAllow: out.skippedAllow, decisions: out.record.decisions.length };
+}
+async function cmdSorterForget() {
+  const rec = await loadSorterRecord();
+  if (!rec) return { ok: true, nothing: true };
+  const out = SorterLogic.planForget(rec, { settings: await ensureSettings(), profile: await loadProfile() });
+  await saveProfile(out.profile);
+  await saveSettings(out.settings);
+  await browser.storage.local.remove("sorter");
+  return { ok: true };
+}
+async function cmdSorterKeepTitles(on) {
+  const rec = await loadSorterRecord();
+  if (!rec) return { ok: true };
+  if (!on) rec.titles = {};
+  rec.keepTitles = !!on;
+  await browser.storage.local.set({ sorter: rec });
+  return { ok: true };
+}
+
 let checkTimer = null;
 let chatTimer = null;
 function syncCheckTimer(prefs) {
@@ -3403,6 +3690,8 @@ function syncCheckTimer(prefs) {
   if (!on && checkTimer) { clearInterval(checkTimer); checkTimer = null; dwellByTab.clear(); }
 }
 
+loadSetup().catch(() => {});
+migrateOpinionList().catch(() => {});
 loadGemmaHist().finally(() => { connect(); });
 loadVacation().then(() => settleVacation()).then(() => scheduleVacationAlarm()).catch(() => {});
 loadPrefs().then(prefs => {

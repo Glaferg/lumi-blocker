@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lumi Focus",
-  "version": "1.9.2.1",
+  "version": "2.1.0.1",
   "description": "Closes distracting tabs during a watch you set, including sites similar to your list, and can show a calm message. Code written with thanks to Grok Bot.",
   "browser_specific_settings": {
     "gecko": {
@@ -32,6 +32,9 @@
       "watch-logic.js",
       "similar-logic.js",
       "calibration-logic.js",
+      "starter-deck.js",
+      "sorter-logic.js",
+      "onboarding-logic.js",
       "focus-logic.js",
       "judge-queue.js",
       "background.js"
@@ -47,7 +50,8 @@
   },
   "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'",
   "optional_permissions": [
-    "<all_urls>"
+    "<all_urls>",
+    "history"
   ],
   "options_ui": {
     "page": "options.html",

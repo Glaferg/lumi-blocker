@@ -1,0 +1,19 @@
+/* Shared Lumi button language: filled primary pills and outlined secondary pills.
+   Used by the popup, timer-done, survey, sorter entry, and Thorough installer. */
+.lumi-fill {
+  font: inherit; font-size: 1rem; font-weight: 400; cursor: pointer;
+  color: var(--bg, #1E222A); background: var(--blue, #6A8CAF);
+  border: 1px solid var(--blue, #6A8CAF); border-radius: 999px; padding: 0.55rem 1.4rem;
+}
+.lumi-fill:hover { filter: brightness(1.08); }
+.lumi-fill:focus-visible { outline: 2px solid var(--blue, #6A8CAF); outline-offset: 2px; }
+.lumi-fill:disabled, .lumi-fill[disabled] { opacity: 0.45; cursor: default; filter: none; }
+
+/* Shared by the popup's "I'm distracted" and the timer-done page's OK: a quiet blue-outlined pill. */
+.lumi-outline {
+  font: inherit; font-size: 1rem; font-weight: 400; cursor: pointer;
+  color: var(--text, #E5E9F0); background: transparent;
+  border: 1px solid var(--blue, #6A8CAF); border-radius: 999px; padding: 8px 12px;
+}
+.lumi-outline:hover { background: rgba(106, 140, 175, 0.16); border-color: var(--blue, #6A8CAF); filter: none; }
+.lumi-outline:focus-visible { outline: 2px solid var(--blue, #6A8CAF); outline-offset: 2px; }

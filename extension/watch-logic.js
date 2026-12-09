@@ -538,6 +538,185 @@
     return raw === host || raw === reg || (!!host && (host === raw || host.endsWith("." + raw)));
   }
 
+  /* ---- Lumi's Choice (the opinion list): one entry per site ----
+   * A site that is not mixed-use is stored once, as its registrable domain, never per page.
+   * Mixed-use sites (Wikipedia, YouTube, Reddit, Google...) keep a page-level entry, but never an
+   * id: a numeric id, a UUID or a session token ends the path, so only a stable prefix is kept. */
+  const OPINION_MIXED_EXTRA = new Set(["reddit.com", "discord.com", "linkedin.com", "quora.com", "tumblr.com",
+    "pinterest.com", "facebook.com", "substack.com", "fandom.com", "instagram.com"]);
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function idLike(seg) {
+    const t = String(seg || "");
+    if (!t) return false;
+    if (/^\d+$/.test(t)) return true;
+    if (UUID_RE.test(t)) return true;
+    if (/^[0-9a-f]{8,}$/i.test(t)) return true;
+    if (t.length >= 12 && /\d/.test(t) && /^[\w.~-]+$/.test(t)) return true;
+    if (t.length >= 24 && /^[\w-]+$/.test(t)) return true;
+    return false;
+  }
+  function opinionMixed(host) {
+    const h = bareHost(host);
+    const reg = registrableDomain(h) || h;
+    if (BLANKET_HOSTS.has(h) || BLANKET_HOSTS.has(reg)) return false;
+    return MULTI_PURPOSE.has(h) || MULTI_PURPOSE.has(reg) || OPINION_MIXED_EXTRA.has(reg);
+  }
+  function stablePrefix(path) {
+    const out = [];
+    for (const seg of String(path || "").split("/")) {
+      if (!seg) continue;
+      if (idLike(seg)) break;
+      out.push(seg);
+      if (out.length >= 2) break;
+    }
+    return out;
+  }
+  /* The entry to remember for a closed page, or null when only an id would identify it. */
+  function opinionKey(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    const host = bareHost(u.hostname);
+    if (!host || isAuthHost(host)) return null;
+    const reg = registrableDomain(host) || host;
+    if (!opinionMixed(host)) return reg;
+    const app = appScopeKey(url);
+    if (app) return app;
+    const full = pageScopeKey(url);
+    if (full && full.indexOf("?") >= 0) {
+      const val = full.slice(full.indexOf("?") + 1).split("=").slice(1).join("=");
+      if (!idLike(val)) return full;
+    }
+    const segs = stablePrefix((u.pathname || "/").toLowerCase());
+    if (!segs.length || (segs.length === 1 && BARE_SECTIONS.has("/" + segs[0]))) return null;
+    return scopeLabel(host) + "/" + segs.join("/");
+  }
+  function normalizeOpinionEntry(entry) {
+    const raw = String(entry || "").trim().toLowerCase().replace(/^www\./, "");
+    if (!raw) return null;
+    const cut = raw.search(/[\/?]/);
+    if (cut < 0) return raw;
+    const hostPart = raw.slice(0, cut);
+    const reg = registrableDomain(hostPart) || hostPart;
+    if (!opinionMixed(hostPart)) return reg;
+    const q = raw.indexOf("?");
+    const pathPart = q >= 0 ? raw.slice(cut, q) : raw.slice(cut);
+    if (q >= 0) {
+      const val = raw.slice(q + 1).split("=").slice(1).join("=");
+      if (val && !idLike(val)) return raw;
+    }
+    const segs = stablePrefix(pathPart);
+    if (!segs.length || (segs.length === 1 && BARE_SECTIONS.has("/" + segs[0]))) return null;
+    return hostPart + "/" + segs.join("/");
+  }
+  /* Merge existing duplicates. counts is the number of stored entries (or closes) per resulting entry. */
+  function migrateOpinion(list, counts) {
+    const out = [];
+    const acc = {};
+    let changed = false;
+    for (const e of list || []) {
+      const key = normalizeOpinionEntry(e);
+      if (!key) { changed = true; continue; }
+      if (key !== e) changed = true;
+      const own = counts && Object.prototype.hasOwnProperty.call(counts, e) ? Math.max(1, Number(counts[e]) || 1) : 1;
+      if (Object.prototype.hasOwnProperty.call(acc, key)) changed = true;
+      else out.push(key);
+      acc[key] = (acc[key] || 0) + own;
+    }
+    return { list: out, counts: acc, changed };
+  }
+  /* Group the list by site for the Options page. */
+  function groupOpinion(list, counts) {
+    const groups = [];
+    const byKey = new Map();
+    for (const e of list || []) {
+      const cut = String(e).search(/[\/?]/);
+      const hostPart = cut < 0 ? String(e) : String(e).slice(0, cut);
+      const site = registrableDomain(hostPart) || hostPart;
+      let g = byKey.get(site);
+      if (!g) { g = { site, entries: [], total: 0 }; byKey.set(site, g); groups.push(g); }
+      const n = Number(counts && counts[e]) || 1;
+      g.entries.push({ entry: e, count: n });
+      g.total += n;
+    }
+    return groups;
+  }
+
+  /* ---- The allowed list (check-in Yes, and F in the sorter) ----
+   * Yes on a check-in allows the site: its registrable domain goes into profile.focusSites, the same
+   * record the sorter's F writes. Mixed-use sites (YouTube, Reddit, Wikipedia, Google, GitHub...) are never
+   * allowed whole: they get a page or path entry (settings.allowedPages), never an id. A blanket host
+   * (x.com) is never allowed at all. "I'm distracted" or No takes the allow back off. */
+  function allowEntryFor(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    const host = bareHost(u.hostname);
+    if (!host || isAuthHost(host)) return null;
+    const reg = registrableDomain(host) || host;
+    if (BLANKET_HOSTS.has(host) || BLANKET_HOSTS.has(reg)) return null;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf(":") >= 0 || host === "localhost") return null;
+    if (!opinionMixed(host)) return { kind: "site", entry: reg };
+    const key = opinionKey(url);
+    return key ? { kind: "page", entry: key } : null;
+  }
+  /* allowed = { sites: [...], pages: [...] } */
+  function allowCovers(url, allowed) {
+    let u;
+    try { u = new URL(url); } catch (e) { return false; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    const host = bareHost(u.hostname);
+    if (!host) return false;
+    const mixed = opinionMixed(host);
+    if (!mixed) {
+      for (const s of (allowed && allowed.sites) || []) {
+        const e = String(s || "").toLowerCase().replace(/^www\./, "");
+        if (e && (host === e || host.endsWith("." + e))) return true;
+      }
+      return false;
+    }
+    for (const p of (allowed && allowed.pages) || []) if (opinionHits(url, p)) return true;
+    return false;
+  }
+  function allowAdd(allowed, url) {
+    const ent = allowEntryFor(url);
+    const cur = { sites: ((allowed && allowed.sites) || []).slice(), pages: ((allowed && allowed.pages) || []).slice() };
+    if (!ent) return { allowed: cur, changed: false, entry: null };
+    const list = ent.kind === "site" ? cur.sites : cur.pages;
+    if (list.indexOf(ent.entry) >= 0) return { allowed: cur, changed: false, entry: ent };
+    list.push(ent.entry);
+    return { allowed: cur, changed: true, entry: ent };
+  }
+  /* The page or site this url belongs to leaves the list. */
+  function allowRemoveFor(allowed, url) {
+    const cur = { sites: ((allowed && allowed.sites) || []).slice(), pages: ((allowed && allowed.pages) || []).slice() };
+    let u;
+    try { u = new URL(url); } catch (e) { return { allowed: cur, changed: false }; }
+    const host = bareHost(u.hostname);
+    const before = cur.sites.length + cur.pages.length;
+    if (!opinionMixed(host)) {
+      cur.sites = cur.sites.filter(s => { const e = String(s).toLowerCase().replace(/^www\./, ""); return !(host === e || host.endsWith("." + e)); });
+    } else {
+      cur.pages = cur.pages.filter(p => !opinionHits(url, p));
+    }
+    return { allowed: cur, changed: cur.sites.length + cur.pages.length !== before };
+  }
+  /* Grouped by host for Options: one row per site, pages of a mixed site grouped under it. */
+  function groupAllowed(allowed) {
+    const groups = [];
+    const by = new Map();
+    const put = (hostPart, kind, entry) => {
+      const site = registrableDomain(hostPart) || hostPart;
+      let g = by.get(site);
+      if (!g) { g = { site, entries: [] }; by.set(site, g); groups.push(g); }
+      if (!g.entries.some(e => e.entry === entry && e.kind === kind)) g.entries.push({ kind, entry });
+    };
+    for (const s of (allowed && allowed.sites) || []) put(String(s), "site", String(s));
+    for (const p of (allowed && allowed.pages) || []) { const cut = String(p).search(/[\/?]/); put(cut < 0 ? String(p) : String(p).slice(0, cut), "page", String(p)); }
+    groups.sort((a, b) => (a.site < b.site ? -1 : 1));
+    return groups;
+  }
+
   function planExpire(st, now) {
     if (st && st.active && now >= st.endsAt) {
       const next = Object.assign({}, st, { active: false });
@@ -863,6 +1042,20 @@
   }
 
   const AI_CHAT_DEFAULT_MINUTES = 5;
+  const COVER_DEFAULT_SECONDS = 15;
+
+  function clampCoverSeconds(raw) {
+    if (typeof raw === "string") {
+      const t = raw.trim();
+      if (!t || !/^[-+]?\d+(?:\.\d+)?$/.test(t)) return COVER_DEFAULT_SECONDS;
+      raw = Number(t);
+    }
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return COVER_DEFAULT_SECONDS;
+    const whole = Math.round(raw);
+    if (whole < 5) return 5;
+    if (whole > 30) return 30;
+    return whole;
+  }
 
   function clampChatMinutes(raw) {
     if (typeof raw === "string") {
@@ -1243,7 +1436,7 @@
     if (settings && settings.seeded17 && Array.isArray(settings.sites) && settings.sites.length)
       return settings;
     const m = mergeSettings(settings, hosts || [], [], undefined);
-    return Object.assign({}, m.settings, { seeded17: true });
+    return Object.assign({}, settings || {}, m.settings, { seeded17: true });   // 2.1.0: keep allowedPages and other keys
   }
 
   /* ---------- Vacation mode (1.9.1) ----------
@@ -1328,13 +1521,13 @@
     CHECKIN_AWAY_MS, stepCheckInDwell, freshVerdictAction, noteAccessAsk,
     checkInClearlyWork, checkInConfidence, CHECKIN_GRACE_MS, appScopeKey,
     SEARCH_HOSTS, isKnownSearchEngineHost, UNDO_CLOSE_MS, dropWholeSearchExceptions, planUndoClose, liftSessionBlock,
-    AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, chatCheckOn, chatDrifted, planChatScreen,
+    AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, COVER_DEFAULT_SECONDS, clampCoverSeconds, chatCheckOn, chatDrifted, planChatScreen,
     scopeLabel, pageScopeKeys, markKey, markKeys,
     checkInEnabled, checkInMinutesOf, followUpMinutesOf, checkInPlan, longWorkLabels, httpLeft,
     strikeLimitOf, strikeLimitFromMessage, strikesNow, strikePlan, strikeAfterYes, checkInsPaused, STRIKE_DEFAULT, STRIKE_TITLE, STRIKE_TEXT,
     distractedPrompt, markConfirmation, blockingConfirmation, sparedSessionConfirmation, staysOpenConfirmation,
     normalizeDefaultMinutes, registrableDomain, noteSessionBlock, sessionCovers, sessionScope,
-    opinionHits, pageScopeKey, verdictScope, MULTI_PURPOSE, SEED_17, seedDefaults,
+    opinionHits, opinionKey, opinionMixed, allowEntryFor, allowCovers, allowAdd, allowRemoveFor, groupAllowed, normalizeOpinionEntry, migrateOpinion, groupOpinion, pageScopeKey, verdictScope, MULTI_PURPOSE, SEED_17, seedDefaults,
     VACATION_MAX_MS, nextMidnight, vacationActive, vacationEndKind, planVacation, vacationGate,
     longVacationLabels, vacationRowVisible, vacationStatus, VACATION_END_COPY,
     VACATION_DURING_SESSION };

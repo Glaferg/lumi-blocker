@@ -76,7 +76,7 @@ test("every file the release zip needs is in the repo, and none ships inside the
 test("Mac setup page points at Install Lumi.app and Open Anyway", () => {
   const install = require("../extension/install.js");
   const mac = install.screensFor("mac").find(s => s.id === "getting");
-  assert.match(mac.lines[0].text, /Install Lumi\.zip/);
+  assert.match(mac.lines[0].text, /Install-Lumi-mac\.zip/);
   assert.match(mac.lines[0].text, /Install Lumi\.app/);
   assert.match(mac.lines[1].text, /Privacy & Security/);
   assert.match(mac.lines[1].text, /Open Anyway/);

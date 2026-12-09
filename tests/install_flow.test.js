@@ -18,20 +18,23 @@ test("installer screens share one template and the dashed Lumi", () => {
   assert.strictEqual(install.LUMI.dashed, "icons/lumi-dashed.svg");
   assert.strictEqual(install.SCREENS[0].button, "Press Enter to continue");
   // 1.9.2.0: the helper screen says what the helper does and asks first.
-  assert.strictEqual(install.SCREENS[2].button, "Yes, download it");
-  assert.match(install.SCREENS[2].heading, /helper app.*OK to download/i);
+  // 2.1.0: no background download; the helper screen shows a plain link.
+  assert.strictEqual(install.SCREENS[2].button, "Press Enter to continue");
+  assert.match(install.SCREENS[2].heading, /helper app/i);
+  assert.strictEqual(install.SCREENS[2].link, "Click link to download the installer!");
+  assert.ok(!install.SCREENS[2].download);
   const consent = install.SCREENS[2].lines.map(l => l.text).join(" ");
   assert.match(consent, /Ollama/);
   assert.match(consent, /Gemma/);
   assert.match(consent, /Downloads/);
-  assert.match(consent, /nothing runs until you say so/i);
+  assert.match(consent, /Nothing runs until you open it/i);
   assert.doesNotMatch(JSON.stringify(install.SCREENS), /github/i, "users never see GitHub");
   // Privacy wording matches what Lumi does.
   assert.strictEqual(install.SCREENS[1].heading, "Your data stays on your computer.");
   assert.doesNotMatch(JSON.stringify(install.SCREENS), /zero data|never leaves your device/i);
   assert.match(install.SCREENS[1].lines.map(l => l.text).join(" "), /Gemma and Lumi's helper app, both on this computer\. Never to us/);
   assert.strictEqual(install.SCREENS[3].lumi, "dashed");
-  assert.match(install.SCREENS[3].lines[0].text, /Install Lumi\.zip/);
+  assert.match(install.SCREENS[3].lines[0].text, /Install-Lumi-mac\.zip/);
   assert.match(install.SCREENS[3].lines[1].text, /Privacy & Security/);
   assert.strictEqual(install.SCREENS[4].heading, "Installation Complete!");
   assert.strictEqual(install.SCREENS[4].lumi, "galaxy");
@@ -55,7 +58,7 @@ test("helper missing stays on Getting ready; helper present reaches Ready", asyn
   assert.strictEqual(missing.snapshot().lumiFades, false);
   assert.strictEqual((await missing.advance()).id, "install");
   assert.strictEqual((await missing.advance()).id, "getting");
-  assert.deepStrictEqual(downloads, ["missing"]);
+  assert.deepStrictEqual(downloads, [], "2.1.0: nothing downloads in the background");
   assert.strictEqual((await missing.poll()).id, "getting");
 
   const levels = [];
@@ -75,7 +78,7 @@ test("helper missing stays on Getting ready; helper present reaches Ready", asyn
   assert.ok(seen.includes("getting"), seen.join(","));
   assert.ok(seen.includes("complete"), seen.join(","));
   assert.deepStrictEqual(levels, ["thorough"]);
-  assert.ok(downloads.includes("present"));
+  assert.ok(!downloads.includes("present"));
 
   const blocked = install.createInstaller({
     probe: async () => ({ helper: true, gemma: { reachable: false, blocked: true, model: "" } }),
@@ -134,7 +137,7 @@ test("platform screens: Mac stays as-is, Windows gets its own steps, others see 
   assert.match(install.blockedHint("mac"), /Install Lumi\.app/);
 
   const winGetting = install.screensFor("win").find(s => s.id === "getting");
-  assert.match(winGetting.lines[0].text, /Install Lumi\.zip/);
+  assert.match(winGetting.lines[0].text, /Install-Lumi-windows\.zip/);
   assert.match(winGetting.lines[0].text, /double-click Install Lumi\./);
   assert.doesNotMatch(winGetting.lines[0].text, /Install Lumi\.command/);
   assert.match(winGetting.lines[1].text, /Windows/);
@@ -164,7 +167,7 @@ test("Windows installer flow downloads steps stay on Getting ready when Gemma is
   const stuck = await blocked.advance();
   assert.strictEqual(stuck.id, "getting");
   assert.strictEqual(stuck.blocked, true);
-  assert.deepStrictEqual(downloads, ["win"]);
+  assert.deepStrictEqual(downloads, []);
   const text = stuck.lines.map(line => line.text).join(" ");
   assert.match(text, /double-click Install Lumi\./);
   assert.match(text, /Run Install Lumi again/);
@@ -194,7 +197,11 @@ test("the extension boot uses getPlatformInfo and downloads the helper from the 
   assert.strictEqual(install.releaseAssetUrl("mac"), install.LUMI_RELEASES + "Install-Lumi-mac.zip");
   assert.strictEqual(install.releaseAssetUrl("win"), install.LUMI_RELEASES + "Install-Lumi-windows.zip");
   assert.strictEqual(install.releaseAssetUrl("linux"), "");
-  assert.match(src, /filename: "Install Lumi\.zip"/);
+  assert.doesNotMatch(src, /downloads\.download\(/, "2.1.0: no background fetch");
+  assert.match(src, /installer-link/);
+  const m = install.createInstaller({ platform: "win" });
+  m.start();
+  assert.strictEqual(m.snapshot().linkUrl, "");
   const cmd = path.join(__dirname, "../installer/windows/Install Lumi.cmd");
   const zip = path.join(__dirname, "../installer/windows/Install Lumi.zip.bin");
   const source = path.join(__dirname, "../installer/windows/SOURCE.json");
@@ -229,4 +236,30 @@ test("Install Lumi.command uses warm steps, ~/Library/Logs, soft palette, and is
   assert.match(text, /Library\/Logs\/Lumi\/install\.log/);
   assert.doesNotMatch(text, /system override|hardware|medical|diagnosis|symptom/i);
   assert.doesNotMatch(text, /48;2;0;0;0|48;5;0|\033\[40m|\033\[31m/);
+});
+
+
+test("after the survey, the installer sends the person back to finish onboarding", async () => {
+  assert.strictEqual(install.onboardingResume(""), "");
+  assert.strictEqual(install.onboardingResume("?foo=1"), "");
+  assert.strictEqual(install.onboardingResume("?from=onboarding"), "onboarding.html#done");
+  assert.strictEqual(install.onboardingResume("from=onboarding&next=done"), "onboarding.html#done");
+  assert.strictEqual(install.onboardingResume("?from=onboarding&next=sorter&size=50"), "sorter.html?from=onboarding&size=50");
+  let finished = 0;
+  const m = install.createInstaller({
+    readyButton: "Continue setup",
+    probe: async () => ({ helper: true, gemma: { reachable: true, model: "gemma3:4b" } }),
+    onFinished: async () => { finished += 1; },
+    pause: async () => {}
+  });
+  let snap = m.start();
+  snap = await m.advance(); // privacy
+  snap = await m.advance(); // install (download)
+  snap = await m.advance(); // getting, and poll jumps to ready when the helper is already there
+  if (snap.id !== "ready") snap = await m.poll();
+  assert.strictEqual(snap.id, "ready", snap.id);
+  assert.strictEqual(snap.button, "Continue setup");
+  snap = await m.advance();
+  assert.strictEqual(finished, 1);
+  assert.strictEqual(snap.id, "ready");
 });

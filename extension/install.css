@@ -5,7 +5,11 @@
   --text: #E5E9F0;
   --sage: #A3BE8C;
   --blue: #6A8CAF;
+  --grey: #9AA3B2;
+  --panel: #272C36;
+  --line: #3A4150;
 }
+* { box-sizing: border-box; }
 html, body {
   margin: 0;
   height: 100%;
@@ -50,7 +54,7 @@ body {
   padding: 0 1.6rem;
   text-align: center;
 }
-#heading {
+#heading, body.flow h1, body.entry h1 {
   margin: 0 auto 0.8rem;
   max-width: 22em;
   font-size: clamp(28px, 3vw, 40px);
@@ -75,15 +79,19 @@ body {
 }
 #go {
   font: inherit;
-  font-size: 1.05rem;
-  color: var(--text);
-  background: transparent;
-  border: none;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--bg);
+  background: var(--blue);
+  border: 1px solid var(--blue);
+  border-radius: 999px;
   cursor: pointer;
-  padding: 0.4rem 0.6rem;
+  padding: 0.55rem 1.4rem;
 }
+#go:hover { filter: brightness(1.08); }
+#go:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .beat { opacity: 0; }
-.beat.show { animation: soft 0.65s ease forwards; }
+.beat.show { opacity: 1; animation: soft 0.65s ease forwards; }
 @keyframes soft {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -93,3 +101,138 @@ body {
   #copy { top: calc(6vh + 148px); }
   #heading { font-size: 26px; }
 }
+
+/* Survey and sorter entry reuse this file, so they share Lumi, type, and buttons. */
+body.flow #copy, body.entry #app {
+  bottom: 12rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+body.flow #copy::-webkit-scrollbar, body.entry #app::-webkit-scrollbar { width: 0; height: 0; }
+body.flow #actions,
+body.flow #go-wrap,
+body.entry .row {
+  position: fixed;
+  bottom: 5.4rem;
+  left: 0;
+  right: 0;
+  text-align: center;
+  display: flex;
+  gap: 1.25rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0;
+  z-index: 2;
+}
+body.flow .btn,
+body.entry .btn,
+body.flow #go {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--bg);
+  background: var(--blue);
+  border: 1px solid var(--blue);
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0.55rem 1.4rem;
+}
+body.flow .btn:hover,
+body.entry .btn:hover,
+body.flow #go:hover { filter: brightness(1.08); }
+body.flow .btn:focus-visible,
+body.entry .btn:focus-visible,
+body.flow #go:focus-visible,
+body.flow #links button:focus-visible,
+body.entry .link:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+body.flow .btn.quiet,
+body.entry .btn.quiet,
+body.flow #links button,
+body.entry .link {
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--blue);
+  border-radius: 999px;
+  padding: 0.55rem 1.4rem;
+  opacity: 1;
+  text-decoration: none;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+body.flow .btn.quiet:hover,
+body.entry .btn.quiet:hover,
+body.flow #links button:hover,
+body.entry .link:hover {
+  background: rgba(106, 140, 175, 0.16);
+  filter: none;
+}
+body.flow .btn.sage,
+body.entry .btn.sage {
+  color: var(--bg);
+  background: var(--sage);
+  border-color: var(--sage);
+}
+body.flow .btn[disabled], body.entry .btn[disabled] { opacity: 0.45; cursor: default; filter: none; }
+body.flow #hint, body.entry .sub {
+  color: var(--text);
+  opacity: 0.62;
+}
+body.flow #hint {
+  position: fixed;
+  bottom: 3.35rem;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  margin: 0;
+  min-height: 0;
+  z-index: 2;
+}
+body.entry .row + .row {
+  bottom: 0.8rem;
+}
+body.flow #links {
+  position: fixed;
+  bottom: 0.8rem;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 0.8rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0;
+  z-index: 2;
+}
+body.flow #dots {
+  position: fixed;
+  bottom: 8.15rem;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 0;
+  z-index: 2;
+}
+body.flow #dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: block; }
+body.flow #dots i.on { background: var(--sage); }
+body.sorting #lumi { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .line, .fade, .reply, .beat, #lumi.intro { animation: none; opacity: 1; }
+}
+
+/* 2.1.0: the helper download is a plain link to the newest GitHub installer. */
+#lines .link-line { margin-top: 1.2em; }
+.installer-link {
+  color: var(--sage, #A3BE8C);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.installer-link:hover { filter: brightness(1.1); }
+.installer-link:focus-visible { outline: 2px solid var(--blue, #6A8CAF); outline-offset: 3px; border-radius: 4px; }

@@ -589,8 +589,8 @@ test("a coding reference and a dataset stay open when the model mislabels them",
       assert.ok(!text.toLowerCase().includes(code), rel + " lists " + code);
     }
   }
-  assert.match(fs.readFileSync(path.join(ROOT, "extension/options.html"), "utf8"), /Check Distracting Pages before I Visit/);
-  assert.match(fs.readFileSync(path.join(ROOT, "extension/options.js"), "utf8"), /Code not recognized/);
+  assert.match(fs.readFileSync(path.join(ROOT, "extension/options.html"), "utf8"), /Before a distracting page/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "extension/options.js"), "utf8"), /Code not recognized/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/message.js"), "utf8"), /20000/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/message.html"), "utf8"), /rel="icon"/);
   assert.match(bg, /\/api\/show/);
@@ -844,13 +844,13 @@ test("commands, context menu, and options are declared for Firefox", () => {
   assert.match(fs.readFileSync(path.join(ROOT, "extension/message.js"), "utf8"), /sameTab:\s*true/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8"), /tabs\.update\(opts\.tabId/);
   assert.match(bg, /OPEN_TAB_WAIT_MS = 90000/);
-  assert.match(bg, /mode === "none" \? OPEN_TAB_WAIT_MS : COVER_BUDGET_MS/);
+  assert.match(bg, /mode === "none" \? OPEN_TAB_WAIT_MS : coverBudgetMs\(\)/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/icons/lumi-dashed.svg"), "utf8"), /#616E88/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/install.js"), "utf8"), /lumi-dashed\.svg/);
   assert.match(options, /id="clock"/);
   const css = popupCss + fs.readFileSync(path.join(ROOT, "extension/options.css"), "utf8");
   const colors = new Set(css.toLowerCase().match(/#[0-9a-f]{3,8}\b/g));
-  for (const c of colors) assert.ok(["#1e222a", "#e5e9f0", "#a3be8c", "#6a8caf"].includes(c), c);
+  for (const c of colors) assert.ok(["#1e222a", "#e5e9f0", "#a3be8c", "#6a8caf", "#d08770"].includes(c), c);
   assert.match(options, /15/);
   assert.match(options, /Reset distraction profile/);
   assert.match(options, /Load calibration file/);

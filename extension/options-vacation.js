@@ -16,10 +16,12 @@
     if (!el) {
       el = document.createElement("p");
       el.id = "vacation-left";
-      el.className = "vacation-left";
+      el.className = "clock vacation-left";
       el.setAttribute("aria-live", "off");
+      const session = document.getElementById("clock");
       const h1 = document.querySelector("h1");
-      if (h1 && h1.parentNode) h1.parentNode.insertBefore(el, h1.nextSibling);
+      if (session && session.parentNode) session.parentNode.insertBefore(el, session.nextSibling);
+      else if (h1 && h1.parentNode) h1.parentNode.insertBefore(el, h1.nextSibling);
       else document.body.insertBefore(el, document.body.firstChild);
     }
     return el;
@@ -29,7 +31,7 @@
     const el = timerEl();
     if (!(endsAt > 0) || left <= 0) { el.hidden = true; if (ticker) { clearInterval(ticker); ticker = 0; } if (endsAt > 0) refresh(); endsAt = 0; return; }
     el.hidden = false;
-    el.textContent = "On vacation · " + clock(left) + " left";
+    el.textContent = "Time left on vacation: " + clock(left);
   }
   function apply(on, ends) {
     document.body.classList.toggle("vacation", !!on);
