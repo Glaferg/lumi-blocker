@@ -137,9 +137,10 @@ test("platform screens: Mac stays as-is, Windows gets its own steps, others see 
   assert.match(install.blockedHint("mac"), /Install Lumi\.app/);
 
   const winGetting = install.screensFor("win").find(s => s.id === "getting");
-  assert.match(winGetting.lines[0].text, /Install-Lumi-windows\.zip/);
-  assert.match(winGetting.lines[0].text, /double-click Install Lumi\./);
-  assert.doesNotMatch(winGetting.lines[0].text, /Install Lumi\.command/);
+  assert.match(winGetting.lines[0].text, /^Open Install-Lumi\.exe in Downloads\.$/);
+  assert.match(winGetting.lines[1].text, /protected your PC.*More info, then Run anyway/);
+  assert.doesNotMatch(winGetting.lines.map(l => l.text).join(" "), /Install Lumi\.command|\.zip|Extract all/);
+  assert.match(winGetting.lines[2].text, /Norton.*safe to allow/);
   assert.match(winGetting.lines[1].text, /Windows/);
   assert.doesNotMatch(winGetting.lines[1].text, /Privacy & Security|macOS/);
   assert.match(install.blockedHint("win"), /Run Install Lumi again/);
@@ -169,7 +170,7 @@ test("Windows installer flow downloads steps stay on Getting ready when Gemma is
   assert.strictEqual(stuck.blocked, true);
   assert.deepStrictEqual(downloads, []);
   const text = stuck.lines.map(line => line.text).join(" ");
-  assert.match(text, /double-click Install Lumi\./);
+  assert.match(text, /Open Install-Lumi\.exe in Downloads\./);
   assert.match(text, /Run Install Lumi again/);
   assert.doesNotMatch(text, /Install Lumi\.command|Privacy & Security|macOS/);
 });
@@ -195,7 +196,7 @@ test("the extension boot uses getPlatformInfo and downloads the helper from the 
   assert.doesNotMatch(src, /installer\//);
   assert.strictEqual(install.LUMI_RELEASES, "https://github.com/Glaferg/lumi-blocker/releases/latest/download/");
   assert.strictEqual(install.releaseAssetUrl("mac"), install.LUMI_RELEASES + "Install-Lumi-mac.zip");
-  assert.strictEqual(install.releaseAssetUrl("win"), install.LUMI_RELEASES + "Install-Lumi-windows.zip");
+  assert.strictEqual(install.releaseAssetUrl("win"), install.LUMI_RELEASES + "Install-Lumi.exe");
   assert.strictEqual(install.releaseAssetUrl("linux"), "");
   assert.doesNotMatch(src, /downloads\.download\(/, "2.1.0: no background fetch");
   assert.match(src, /installer-link/);

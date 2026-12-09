@@ -72,7 +72,7 @@ def main():
         goto("options.html"); wait(lambda: text("#sort-history"), 10); time.sleep(0.6)
         check("check-in values reload into the form", js("return [document.getElementById('checkin-minutes').value, document.getElementById('follow-minutes').value, document.getElementById('strike-limit').value].join(',')") == "25,5,3")
         # ---------- Thorough helper link ----------
-        for plat, asset in (("win", "Install-Lumi-windows.zip"), ("mac", "Install-Lumi-mac.zip")):
+        for plat, asset in (("win", "Install-Lumi.exe"), ("mac", "Install-Lumi-mac.zip")):
             goto("install.html?platform=" + plat)
             for _ in range(2):
                 click("#go"); time.sleep(1.2)

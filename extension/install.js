@@ -13,13 +13,13 @@
    * Public release page the helper installers are downloaded from.
    * Assets needed on that release (built by tools/release-zip.js):
    *   Install-Lumi-mac.zip      Install Lumi.app + Install Lumi.command
-   *   Install-Lumi-windows.zip  the CI-built Windows "Lumi Setup" zip
+   *   Install-Lumi.exe          the CI-built one-file Windows installer (2.1.1)
    * 2.1.0: no background download (antivirus blocked it). The helper screen shows a
    * plain link to releases/latest/download/<asset>, so the newest installer for this
    * platform downloads straight from GitHub and nobody lands on the release page.
    */
   const LUMI_RELEASES = "https://github.com/Glaferg/lumi-blocker/releases/latest/download/";
-  const RELEASE_ASSETS = { mac: "Install-Lumi-mac.zip", win: "Install-Lumi-windows.zip" };
+  const RELEASE_ASSETS = { mac: "Install-Lumi-mac.zip", win: "Install-Lumi.exe" };
   function releaseAssetUrl(os) {
     const id = normalizePlatform(os);
     return RELEASE_ASSETS[id] ? LUMI_RELEASES + RELEASE_ASSETS[id] : "";
@@ -118,8 +118,9 @@
       return SCREENS.map(function (s) {
         if (s.id !== "getting") return s;
         return Object.assign({}, s, { lines: [
-          { text: "Open Install-Lumi-windows.zip in Downloads, choose Extract all, then double-click Install Lumi." },
-          { text: "If Windows blocks it, choose More info and Run anyway." }
+          { text: "Open Install-Lumi.exe in Downloads." },
+          { text: "If Windows says it protected your PC, choose More info, then Run anyway." },
+          { text: "Antivirus such as Norton may ask first. It's safe to allow.", mute: true }
         ] });
       });
     }

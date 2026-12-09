@@ -9,7 +9,7 @@ while [[ $# -gt 0 ]]; do case "$1" in
   --skip-tests) TESTS=0;; *) echo "unknown arg $1"; exit 2;; esac; shift; done
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "tree dirty; commit first"; exit 1; }
 V=$(python3 -c 'import json;print(json.load(open("extension/manifest.json"))["version"])')
-[[ "$V" == "2.1.0.1" ]] || { echo "manifest version is $V, expected 2.1.0.1"; exit 1; }
+[[ "$V" == "2.1.1" ]] || { echo "manifest version is $V, expected 2.1.1"; exit 1; }
 [[ ! -e extension/installer ]] || { echo "extension/installer must not exist in 2.1.0"; exit 1; }
 if [[ $TESTS == 1 ]]; then
   node --test tests/*.test.js 2>&1 | tail -8
@@ -27,7 +27,7 @@ python3 - "$XPI" <<'PY2'
 import json, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1]); n = z.namelist()
 m = json.loads(z.read("manifest.json"))
-assert m["version"] == "2.1.0.1"
+assert m["version"] == "2.1.1"
 assert m["browser_specific_settings"]["gecko"]["data_collection_permissions"]["required"] != ["none"]
 bad = [x for x in n if x.startswith("installer/") or x.lower().endswith((".exe", ".bin", ".command", ".ps1", ".cmd", ".vbs", ".zip", ".xpi", ".dmg", ".pkg"))]
 assert not bad, "XPI must not ship installers or binaries: %s" % bad
