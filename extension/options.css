@@ -13,7 +13,18 @@ main { max-width: 40rem; margin: 0 auto; padding: 32px 20px 64px; }
 h1, h2, h3 { font-weight: 400; }
 h3 { font-size: 1rem; margin-bottom: 0.4rem; }
 form, .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-input {
+.heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 1.4em 0 0.4em;
+}
+.heading-row h2 { margin: 0; }
+.pills { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.pause-extra { margin: 0 0 14px 1.6rem; }
+input, select {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--blue);
@@ -21,6 +32,7 @@ input {
   padding: 8px 10px;
   font: inherit;
 }
+select { min-width: 10rem; }
 input[type="text"],
 input[type="number"] {
   width: 6rem;
@@ -72,8 +84,8 @@ fieldset label { display: block; margin: 6px 0; }
 }
 .gemma-light:not([hidden]) { display: inline-block; }
 .gemma-light.off { background: rgb(196, 92, 92); }
-#opinion-list { padding-left: 1.2rem; }
-#opinion-list button { margin-left: 8px; }
+#opinion-list, #allowed-list { padding-left: 1.2rem; }
+#opinion-list button, #allowed-list button { margin-left: 8px; }
 #cal-preview {
   border: 1px solid var(--blue);
   border-radius: 12px;

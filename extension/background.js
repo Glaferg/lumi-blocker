@@ -626,6 +626,7 @@ async function loadPrefs() {
     betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
     checkInOn: p.checkInOn === true || (p.checkInOn !== false && Number(p.checkInMinutes) > 0),
     checkBeforeVisit: p.checkBeforeVisit !== false,
+    coverPauseSeconds: W.clampCoverSeconds(p.coverPauseSeconds == null ? W.COVER_DEFAULT_SECONDS : p.coverPauseSeconds),
     checkInMinutes: clampStoredMinutes(p.checkInMinutes, 240),
     followUpMinutes: clampStoredMinutes(p.followUpMinutes, 240),
     strikeLimit: W.strikeLimitOf(p),
@@ -1300,9 +1301,15 @@ async function focusKeeps(url, title, patterns, pageWords, confidence, category,
 }
 
 const COVER_BUDGET_MS = 15000;
-const COVER_WATCHDOG_MS = 20000;
+function coverBudgetMs() {
+  const s = prefsCache && prefsCache.coverPauseSeconds;
+  return (W.clampCoverSeconds(s == null ? W.COVER_DEFAULT_SECONDS : s) * 1000) || COVER_BUDGET_MS;
+}
+function coverWatchdogMs() {
+  return coverBudgetMs() + 5000;
+}
 /* A tab already open at the start has no cover to dismiss, so the host
- * may take as long as a cold model load. A covered check still stops at 15s. */
+ * may take as long as a cold model load. A covered check still stops at the pause. */
 const OPEN_TAB_WAIT_MS = 90000;
 const COVER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="60" fill="#6A8CAF"/><line x1="44" y1="36" x2="56" y2="56" stroke="#E5E9F0" stroke-width="21" stroke-linecap="round"/><line x1="78" y1="28" x2="89" y2="46" stroke="#E5E9F0" stroke-width="20" stroke-linecap="round"/></svg>';
 function coverCode() {
@@ -1404,7 +1411,7 @@ function armCoverWatchdog(tabId) {
   clearCoverWatchdog(tabId);
   const saved = coverNav.get(tabId) || "";
   const fire = () => { fireCoverWatchdog(tabId); };
-  const handle = setTimeout(fire, COVER_WATCHDOG_MS);
+  const handle = setTimeout(fire, coverWatchdogMs());
   coverWatchdog.set(tabId, { handle, fire, url: saved });
 }
 
@@ -1512,7 +1519,7 @@ async function judgeStrict(tab, patterns, exceptions, prior, stamp, opts) {
   const mode = opts && opts.cover === false ? "none" : await showCover(tab);
   if (mode === "page") armCoverWatchdog(tab.id);
   const started = Date.now();
-  const waitMs = gold ? 60000 : (mode === "none" ? OPEN_TAB_WAIT_MS : COVER_BUDGET_MS);
+  const waitMs = gold ? 60000 : (mode === "none" ? OPEN_TAB_WAIT_MS : coverBudgetMs());
   const budgetLeft = () => waitMs - (Date.now() - started);
   let r;
   let hostFailed = false;
@@ -2639,9 +2646,26 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return prefs;
     }
     if (msg.cmd === "set-cover") {
-      const prefs = Object.assign({}, await loadPrefs(), { checkBeforeVisit: msg.on !== false });
+      const cur = await loadPrefs();
+      const prefs = Object.assign({}, cur, {
+        checkBeforeVisit: msg.on !== false,
+        coverPauseSeconds: W.clampCoverSeconds(msg.seconds == null ? cur.coverPauseSeconds : msg.seconds)
+      });
       await savePrefs(prefs);
       return prefs;
+    }
+    if (msg.cmd === "remove-exception") {
+      return cmdApproval({ action: "request", what: "unallow", arg: msg.host || "" });
+    }
+    if (msg.cmd === "add-exception") {
+      return cmdApproval({ action: "request", what: "allow", arg: msg.host || "" });
+    }
+    if (msg.cmd === "clear-exceptions") {
+      const settings = await loadSettings() || { sites: [], exceptions: [], similar: true };
+      const list = (settings.exceptions || []).slice();
+      let last = { ok: true, exceptions: [] };
+      for (const host of list) last = await cmdApproval({ action: "request", what: "unallow", arg: host });
+      return Object.assign({ ok: true }, last, { cleared: list.length });
     }
     if (msg.cmd === "set-ai-chat") {
       const prefs = Object.assign({}, await loadPrefs(), {

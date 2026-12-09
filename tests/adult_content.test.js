@@ -102,13 +102,13 @@ test("short keyword sex still does not close biology or clinic searches", () => 
   }
 });
 
-test("the check-in save button turns darker and reads Saved!", () => {
+test("check-in how often is a dropdown that saves as you change it", () => {
   const html = fs.readFileSync(path.join(__dirname, "../extension/options.html"), "utf8");
   const js = fs.readFileSync(path.join(__dirname, "../extension/options.js"), "utf8");
-  const css = fs.readFileSync(path.join(__dirname, "../extension/options.css"), "utf8");
-  assert.match(html, /id="save-checkin"/);
-  assert.match(js, /Saved!/);
-  assert.match(js, /just-saved/);
-  assert.match(js, /Save check-in/);
-  assert.match(css, /button\.just-saved/);
+  assert.match(html, /<select id="checkin-minutes">/);
+  assert.match(html, /<select id="follow-minutes">/);
+  assert.match(html, /<select id="strike-limit">/);
+  assert.doesNotMatch(html, /id="save-checkin"/);
+  assert.match(js, /checkin-minutes"\)\.addEventListener\("change"/);
+  assert.match(js, /cmd: "set-checkin"/);
 });

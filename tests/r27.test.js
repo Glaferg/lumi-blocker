@@ -38,6 +38,11 @@ test("an AI chat glance checks in only when a session is on and the chat drifted
   assert.strictEqual(W.clampChatMinutes("abc"), 5);
   assert.strictEqual(W.clampChatMinutes(0), 1);
   assert.strictEqual(W.clampChatMinutes(61), 60);
+  assert.strictEqual(W.clampCoverSeconds("abc"), 15);
+  assert.strictEqual(W.clampCoverSeconds(0), 5);
+  assert.strictEqual(W.clampCoverSeconds(4), 5);
+  assert.strictEqual(W.clampCoverSeconds(31), 30);
+  assert.strictEqual(W.clampCoverSeconds(10), 10);
 });
 
 test("a focus-noise page is left and a fiction page is not that rule", () => {
