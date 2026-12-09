@@ -92,19 +92,40 @@ function renderClock(watch) {
   el.textContent = "Time left in this session: " + m + ":" + String(sec).padStart(2, "0");
 }
 
+function countLine(n, one, many, empty) {
+  if (!n) return empty;
+  return n + (n === 1 ? one : many);
+}
+
 function renderOpinion(settings, prefs) {
   const line = document.getElementById("opinion-line");
   const hosts = (settings && settings.lumiOpinion) || [];
-  if (line) line.textContent = hosts.length ? hosts.length + (hosts.length === 1 ? " site." : " sites.") : "Nothing here yet.";
+  if (line) line.textContent = countLine(hosts.length, " site.", " sites.", "Nothing here yet.");
   const on = document.getElementById("opinion-on");
   if (on && prefs) on.checked = prefs.lumiOpinionOn !== false;
-  fillOpinionList(settings);
+  fillHostList("opinion-list", hosts, async (host) => {
+    await api.runtime.sendMessage({ cmd: "remove-opinion", host });
+    const again = await api.runtime.sendMessage({ cmd: "get-options" });
+    renderOpinion(again && again.settings, again && again.prefs);
+    renderAllowed(again && again.settings);
+  });
 }
-function fillOpinionList(settings) {
-  const list = document.getElementById("opinion-list");
+
+function renderAllowed(settings) {
+  const line = document.getElementById("allowed-line");
+  const hosts = (settings && settings.exceptions) || [];
+  if (line) line.textContent = countLine(hosts.length, " site.", " sites.", "Nothing here yet.");
+  fillHostList("allowed-list", hosts, async (host) => {
+    await api.runtime.sendMessage({ cmd: "remove-exception", host });
+    const again = await api.runtime.sendMessage({ cmd: "get-options" });
+    renderAllowed(again && again.settings);
+  });
+}
+
+function fillHostList(id, hosts, onRemove) {
+  const list = document.getElementById(id);
   if (!list) return;
   list.textContent = "";
-  const hosts = (settings && settings.lumiOpinion) || [];
   if (!hosts.length) {
     const li = document.createElement("li");
     li.textContent = "Nothing here yet.";
@@ -118,14 +139,34 @@ function fillOpinionList(settings) {
     button.type = "button";
     button.className = "quiet";
     button.textContent = "Remove";
-    button.addEventListener("click", async () => {
-      await api.runtime.sendMessage({ cmd: "remove-opinion", host });
-      const again = await api.runtime.sendMessage({ cmd: "get-options" });
-      renderOpinion(again && again.settings, again && again.prefs);
-    });
+    button.addEventListener("click", () => onRemove(host));
     li.appendChild(button);
     list.appendChild(li);
   }
+}
+
+function setSelect(el, value, label) {
+  if (!el) return;
+  const v = String(value);
+  const opts = el.options;
+  let found = false;
+  if (opts && opts.length) {
+    for (let i = 0; i < opts.length; i++) if (opts[i].value === v) { found = true; break; }
+  }
+  if (!found && opts) {
+    const opt = document.createElement("option");
+    opt.value = v;
+    opt.textContent = label || v;
+    el.appendChild(opt);
+  }
+  el.value = v;
+}
+
+function toggleExtra(id, on) {
+  const box = document.getElementById(id);
+  if (!box) return;
+  const fields = box.querySelectorAll ? box.querySelectorAll("select, input") : [];
+  for (const field of fields) field.disabled = !on;
 }
 
 function renderInstall(gemma) {
@@ -157,10 +198,6 @@ function renderExtra(prefs) {
   prefs = prefs || {};
   const strict = document.querySelector('#strictness input[value="' + (prefs.blockingStrictness === "gentle" ? "gentle" : "close") + '"]');
   if (strict) strict.checked = true;
-  const beta = document.getElementById("beta-on");
-  const ident = document.getElementById("beta-id");
-  if (beta) beta.checked = prefs.betaTest === true;
-  if (ident && document.activeElement !== ident) ident.value = prefs.betaIdentity || "";
   const check = document.getElementById("checkin-minutes");
   const follow = document.getElementById("follow-minutes");
   const strike = document.getElementById("strike-limit");
@@ -169,14 +206,22 @@ function renderExtra(prefs) {
   if (cover) cover.checked = prefs.checkBeforeVisit !== false;
   const timerDone = document.getElementById("timer-done-on");
   if (timerDone) timerDone.checked = prefs.timerDoneInterrupt === true;
-  if (checkOn) checkOn.checked = prefs.checkInOn === true || (prefs.checkInOn !== false && Number(prefs.checkInMinutes) > 0);
-  if (check) check.value = prefs.checkInMinutes > 0 ? prefs.checkInMinutes : ((globalThis.WatchLogic && globalThis.WatchLogic.CHECKIN_DEFAULT_MINUTES) || 10);
-  if (follow) follow.value = prefs.followUpMinutes || 0;
-  if (strike && document.activeElement !== strike) strike.value = prefs.strikeLimit == null ? 2 : prefs.strikeLimit;
+  const checkInOn = prefs.checkInOn === true || (prefs.checkInOn !== false && Number(prefs.checkInMinutes) > 0);
+  if (checkOn) checkOn.checked = checkInOn;
+  const checkMins = prefs.checkInMinutes > 0 ? prefs.checkInMinutes : ((globalThis.WatchLogic && globalThis.WatchLogic.CHECKIN_DEFAULT_MINUTES) || 10);
+  setSelect(check, checkMins, "every " + checkMins + " minutes");
+  setSelect(follow, prefs.followUpMinutes || 0, prefs.followUpMinutes ? prefs.followUpMinutes + " minutes" : "Off");
+  const strikeN = prefs.strikeLimit == null ? 2 : prefs.strikeLimit;
+  setSelect(strike, strikeN, strikeN === 0 ? "Never" : strikeN + (strikeN === 1 ? " check-in" : " check-ins"));
+  const pause = document.getElementById("cover-pause");
+  const logic = globalThis.WatchLogic;
+  const seconds = logic ? logic.clampCoverSeconds(prefs.coverPauseSeconds == null ? 15 : prefs.coverPauseSeconds) : 15;
+  setSelect(pause, seconds, seconds + " seconds");
+  toggleExtra("checkin-more", checkInOn);
+  toggleExtra("cover-more", cover ? cover.checked : true);
   renderCheckInLevel(prefs.level);
   renderAiChat(prefs);
   renderSearchResults(prefs);
-  renderShadowMode(prefs);
 }
 
 function chatTip(minutes) {
@@ -192,8 +237,9 @@ function renderAiChat(prefs) {
   const checked = !prefs || prefs.aiChatCheckOn !== false;
   const n = logic ? logic.clampChatMinutes(prefs && prefs.aiChatCheckMinutes != null ? prefs.aiChatCheckMinutes : 5) : 5;
   on.checked = checked;
-  mins.value = String(n);
+  setSelect(mins, n, n === 1 ? "1 minute" : n + " minutes");
   mins.disabled = !checked;
+  toggleExtra("ai-chat-more", checked);
   if (label) label.title = chatTip(n);
 }
 
@@ -201,18 +247,6 @@ function renderSearchResults(prefs) {
   const on = document.getElementById("search-results-on");
   if (!on) return;
   on.checked = !prefs || prefs.searchResultsCheckOn !== false;
-}
-
-function renderShadowMode(prefs) {
-  const on = document.getElementById("shadow-mode-on");
-  if (!on) return;
-  on.checked = !!(prefs && prefs.shadowMode);
-}
-
-async function saveShadowMode() {
-  const onEl = document.getElementById("shadow-mode-on");
-  if (!onEl) return;
-  await api.runtime.sendMessage({ cmd: "set-shadow-mode", on: !!onEl.checked });
 }
 
 async function saveSearchResults() {
@@ -226,8 +260,9 @@ async function saveAiChat() {
   const mins = document.getElementById("ai-chat-minutes");
   const logic = globalThis.WatchLogic;
   const minutes = logic ? logic.clampChatMinutes(mins.value) : 5;
-  mins.value = String(minutes);
+  setSelect(mins, minutes, minutes === 1 ? "1 minute" : minutes + " minutes");
   mins.disabled = !onEl.checked;
+  toggleExtra("ai-chat-more", !!onEl.checked);
   const label = document.getElementById("ai-chat-label");
   if (label) label.title = chatTip(minutes);
   await api.runtime.sendMessage({ cmd: "set-ai-chat", on: !!onEl.checked, minutes });
@@ -252,6 +287,7 @@ async function load() {
   document.getElementById("minutes").value = prefs.defaultMinutes || 15;
   document.getElementById("profile-line").textContent = line(r && r.profile);
   renderOpinion(r && r.settings, prefs);
+  renderAllowed(r && r.settings);
   renderExtra(prefs);
   renderLevel(prefs, r && r.gemma);
   renderInstall(r && r.gemma);
@@ -280,64 +316,50 @@ document.getElementById("strictness").addEventListener("change", async () => {
   const picked = document.querySelector('#strictness input:checked');
   await api.runtime.sendMessage({ cmd: "set-strictness", strictness: picked ? picked.value : "close" });
 });
-document.getElementById("beta-on").addEventListener("change", saveBeta);
-document.getElementById("beta-id").addEventListener("change", saveBeta);
-async function saveBeta() {
-  const identity = document.getElementById("beta-id").value;
-  const note = document.getElementById("beta-note");
-  const known = !globalThis.WatchLogic || globalThis.WatchLogic.knownBetaCode(identity);
-  if (note) {
-    note.hidden = known;
-    note.textContent = known ? "" : "Code not recognized";
-  }
-  await api.runtime.sendMessage({
-    cmd: "set-beta",
-    on: document.getElementById("beta-on").checked,
-    identity: identity
-  });
-}
-
 document.getElementById("search-results-on").addEventListener("change", () => saveSearchResults());
-document.getElementById("shadow-mode-on").addEventListener("change", () => saveShadowMode());
 document.getElementById("ai-chat-on").addEventListener("change", () => saveAiChat());
 document.getElementById("ai-chat-minutes").addEventListener("change", () => saveAiChat());
 document.getElementById("timer-done-on").addEventListener("change", async (e) => {
   await api.runtime.sendMessage({ cmd: "set-timer-done", on: !!e.target.checked });
 });
-document.getElementById("cover-on").addEventListener("change", async (e) => {
-  if (e.target.checked && live && live.permissions && typeof live.permissions.request === "function") {
+document.getElementById("cover-on").addEventListener("change", () => saveCover());
+document.getElementById("cover-pause").addEventListener("change", () => saveCover());
+async function saveCover() {
+  const onEl = document.getElementById("cover-on");
+  const pause = document.getElementById("cover-pause");
+  if (!onEl) return;
+  if (onEl.checked && live && live.permissions && typeof live.permissions.request === "function") {
     try { live.permissions.request({ origins: ["<all_urls>"] }); } catch (err) { /* still works without it */ }
   }
-  await api.runtime.sendMessage({ cmd: "set-cover", on: !!e.target.checked });
-});
-document.getElementById("opinion-show").addEventListener("click", () => {
-  const list = document.getElementById("opinion-list");
-  const btn = document.getElementById("opinion-show");
-  if (!list || !btn) return;
-  const open = list.hidden;
-  list.hidden = !open;
-  btn.textContent = open ? "Hide list" : "Show list";
-});
+  toggleExtra("cover-more", onEl.checked);
+  const logic = globalThis.WatchLogic;
+  const seconds = logic ? logic.clampCoverSeconds(pause && pause.value) : 15;
+  if (pause) setSelect(pause, seconds, seconds + " seconds");
+  await api.runtime.sendMessage({ cmd: "set-cover", on: !!onEl.checked, seconds });
+}
+function bindShowList(showId, listId) {
+  const btn = document.getElementById(showId);
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const list = document.getElementById(listId);
+    if (!list) return;
+    const open = list.hidden;
+    list.hidden = !open;
+    btn.textContent = open ? "Hide list" : "Show list";
+  });
+}
+bindShowList("opinion-show", "opinion-list");
+bindShowList("allowed-show", "allowed-list");
 document.getElementById("checkin-on").addEventListener("change", () => saveCheckIn());
-document.getElementById("checkin").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  await saveCheckIn();
-  document.getElementById("saved").hidden = false;
-  const btn = document.getElementById("save-checkin");
-  if (btn) {
-    btn.textContent = "Saved!";
-    btn.classList.add("just-saved");
-    clearTimeout(saveCheckIn.savedTimer);
-    saveCheckIn.savedTimer = setTimeout(() => {
-      btn.textContent = "Save check-in";
-      btn.classList.remove("just-saved");
-    }, 2000);
-  }
-});
+document.getElementById("checkin-minutes").addEventListener("change", () => saveCheckIn());
+document.getElementById("follow-minutes").addEventListener("change", () => saveCheckIn());
+document.getElementById("strike-limit").addEventListener("change", () => saveCheckIn());
 async function saveCheckIn() {
+  const onEl = document.getElementById("checkin-on");
+  toggleExtra("checkin-more", !!(onEl && onEl.checked));
   await api.runtime.sendMessage({
     cmd: "set-checkin",
-    checkInOn: document.getElementById("checkin-on").checked,
+    checkInOn: !!(onEl && onEl.checked),
     checkInMinutes: Number(document.getElementById("checkin-minutes").value),
     followUpMinutes: Number(document.getElementById("follow-minutes").value),
     strikeLimit: Number(document.getElementById("strike-limit").value)
@@ -358,9 +380,11 @@ document.getElementById("reset").addEventListener("click", async () => {
   document.getElementById("profile-line").textContent = "Nothing learned yet.";
 });
 
-document.getElementById("load-cal").addEventListener("click", () => {
+function pickCalibration() {
   document.getElementById("cal-file").click();
-});
+}
+document.getElementById("load-cal").addEventListener("click", pickCalibration);
+document.getElementById("sort-history").addEventListener("click", pickCalibration);
 
 document.getElementById("cal-file").addEventListener("change", async () => {
   const input = document.getElementById("cal-file");
@@ -432,6 +456,12 @@ document.getElementById("opinion-clear").addEventListener("click", async () => {
   await api.runtime.sendMessage({ cmd: "clear-opinion" });
   const again = await api.runtime.sendMessage({ cmd: "get-options" });
   renderOpinion(again && again.settings, again && again.prefs);
+});
+
+document.getElementById("allowed-clear").addEventListener("click", async () => {
+  await api.runtime.sendMessage({ cmd: "clear-exceptions" });
+  const again = await api.runtime.sendMessage({ cmd: "get-options" });
+  renderAllowed(again && again.settings);
 });
 
 document.getElementById("levels").addEventListener("change", async (e) => {

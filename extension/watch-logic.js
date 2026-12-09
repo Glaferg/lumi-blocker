@@ -863,6 +863,20 @@
   }
 
   const AI_CHAT_DEFAULT_MINUTES = 5;
+  const COVER_DEFAULT_SECONDS = 15;
+
+  function clampCoverSeconds(raw) {
+    if (typeof raw === "string") {
+      const t = raw.trim();
+      if (!t || !/^[-+]?\d+(?:\.\d+)?$/.test(t)) return COVER_DEFAULT_SECONDS;
+      raw = Number(t);
+    }
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return COVER_DEFAULT_SECONDS;
+    const whole = Math.round(raw);
+    if (whole < 5) return 5;
+    if (whole > 30) return 30;
+    return whole;
+  }
 
   function clampChatMinutes(raw) {
     if (typeof raw === "string") {
@@ -1328,7 +1342,7 @@
     CHECKIN_AWAY_MS, stepCheckInDwell, freshVerdictAction, noteAccessAsk,
     checkInClearlyWork, checkInConfidence, CHECKIN_GRACE_MS, appScopeKey,
     SEARCH_HOSTS, isKnownSearchEngineHost, UNDO_CLOSE_MS, dropWholeSearchExceptions, planUndoClose, liftSessionBlock,
-    AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, chatCheckOn, chatDrifted, planChatScreen,
+    AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, COVER_DEFAULT_SECONDS, clampCoverSeconds, chatCheckOn, chatDrifted, planChatScreen,
     scopeLabel, pageScopeKeys, markKey, markKeys,
     checkInEnabled, checkInMinutesOf, followUpMinutesOf, checkInPlan, longWorkLabels, httpLeft,
     strikeLimitOf, strikeLimitFromMessage, strikesNow, strikePlan, strikeAfterYes, checkInsPaused, STRIKE_DEFAULT, STRIKE_TITLE, STRIKE_TEXT,

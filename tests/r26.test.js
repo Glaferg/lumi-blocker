@@ -243,8 +243,8 @@ test("AI chats stay trusted and a page mark stays on that page", () => {
   const html = fs.readFileSync(path.join(ROOT, "extension/options.html"), "utf8");
   const popup = fs.readFileSync(path.join(ROOT, "extension/popup.js"), "utf8");
   const bg = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
-  assert.ok(html.includes("Check AI chats for distraction"));
-  assert.ok(html.includes("Check search engine results for distractions"));
+  assert.ok(html.includes("On distracting AI chats"));
+  assert.ok(html.includes("Before search engine results"));
   assert.ok(!popup.includes("chat.openai.com"));
   assert.ok(bg.includes("tickChatScreen"));
   assert.ok(!bg.includes("permissions.request"));
@@ -278,13 +278,19 @@ test("settings still load and the cover checkbox can ask", async () => {
     createElement: () => make("node")
   };
   const asked = [];
+  const messages = [];
   const sandbox = {
     document, console, setInterval() { return 0; }, clearInterval() {},
     setTimeout, clearTimeout, URL, fetch: async () => { throw new Error("no fetch"); },
     globalThis: null,
     browser: {
       permissions: { request(opts) { asked.push(opts); return Promise.resolve(false); } },
-      runtime: { sendMessage: async () => ({ prefs: { defaultMinutes: 15, aiChatCheckOn: true, aiChatCheckMinutes: 2, level: "balanced" } }) }
+      runtime: {
+        sendMessage: async (msg) => {
+          messages.push(msg);
+          return { prefs: { defaultMinutes: 15, aiChatCheckOn: true, aiChatCheckMinutes: 2, level: "balanced", coverPauseSeconds: 10 } };
+        }
+      }
     }
   };
   sandbox.globalThis = sandbox;
@@ -311,9 +317,13 @@ test("settings still load and the cover checkbox can ask", async () => {
   assert.strictEqual(els["ai-chat-minutes"].disabled, true);
   const cover = els["cover-on"];
   cover.checked = true;
+  els["cover-pause"].value = "20";
   await cover.dispatch("change");
   assert.strictEqual(asked.length, 1);
   assert.strictEqual([].concat(asked[0].origins).join(","), "<all_urls>");
+  const coverMsg = messages.filter(m => m && m.cmd === "set-cover").pop();
+  assert.strictEqual(coverMsg.on, true);
+  assert.strictEqual(coverMsg.seconds, 20);
 });
 
 test("happy icon files keep the 128 viewBox", () => {
