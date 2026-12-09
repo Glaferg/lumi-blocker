@@ -229,6 +229,29 @@ test("only yes and no from the check-in page are answers", async () => {
   assert.ok(!b.store.settings.sites.includes("tv.test"));
 });
 
+test("Yes takes back the strike this check-in spent; No leaves it", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  const tab = { id: 4, url: "https://comic.test/1", title: "Comic", windowId: 1, active: true };
+  b.known.set(4, tab);
+  assert.strictEqual(await b.exposed.presentCheckIn(tab, {}, tab.url, tab.title), "shown");
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+  const yes = await send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 4 } });
+  assert.strictEqual(yes.ok, true, JSON.stringify(yes));
+  assert.strictEqual(b.store.checkinStrikes.count, 0);
+  assert.strictEqual(wentTo(b, 4), "https://comic.test/1");
+
+  b.known.set(4, { id: 4, url: "https://comic.test/1", title: "Comic", windowId: 1, active: true });
+  assert.strictEqual(await b.exposed.presentCheckIn(tab, {}, tab.url, tab.title), "shown");
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1 });
+  b.store["checkin:4"] = { url: "https://comic.test/1", title: "Comic" };
+  const no = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
+  assert.strictEqual(no.ok, true, JSON.stringify(no));
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+});
+
 test("No on an http page marks that site and returns, without a second strike", async () => {
   const b = boot();
   await settle(b);

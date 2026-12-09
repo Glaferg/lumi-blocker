@@ -990,12 +990,12 @@
     return { action: "idle", reason: "waiting" };      // the answer is on its way (or an earlier work page waits for this one)
   }
 
-  /* 1.9.2.0 strike rule. A check-in counts as a strike the moment it shows,
-   * whatever the answer (Yes, No, or no answer). The count is one number for
-   * the whole browser, kept in storage, and only a session (started any way)
-   * sets it back to 0: No, going back to work and on-task browsing leave it
-   * alone. Once `limit` check-ins have shown, the next one that comes due
-   * starts a session and shows a quiet interrupt instead of Yes/No.
+  /* 1.9.2.0 strike rule. A check-in counts as a strike the moment it is due,
+   * even if the page does not open. Yes takes that strike back. No, and no
+   * answer, leave it. The count is one number for the whole browser, kept in
+   * storage, and only a session (started any way) sets it back to 0. Once
+   * `limit` check-ins still count, the next one that comes due starts a
+   * session and shows a quiet interrupt instead of Yes/No.
    * limit 0 means check-ins never start a session. */
   const STRIKE_DEFAULT = 2;
   const STRIKE_MAX = 20;
@@ -1043,6 +1043,10 @@
     if (limit > 0 && count >= limit) return { action: "session", count: 0, left: 0 };
     const next = count + 1;
     return { action: "show", count: next, left: limit > 0 ? Math.max(0, limit - next) : null };
+  }
+  /* Yes: this check-in is on track, so it does not count. */
+  function strikeAfterYes(count) {
+    return Math.max(0, Math.floor(Number(count) || 0) - 1);
   }
   const STRIKE_TITLE = "A quiet moment";
   const STRIKE_TEXT = "Lumi started a focus session for you. Stand up, roll your shoulders, then pick one small next step.";
@@ -1327,7 +1331,7 @@
     AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, chatCheckOn, chatDrifted, planChatScreen,
     scopeLabel, pageScopeKeys, markKey, markKeys,
     checkInEnabled, checkInMinutesOf, followUpMinutesOf, checkInPlan, longWorkLabels, httpLeft,
-    strikeLimitOf, strikeLimitFromMessage, strikesNow, strikePlan, checkInsPaused, STRIKE_DEFAULT, STRIKE_TITLE, STRIKE_TEXT,
+    strikeLimitOf, strikeLimitFromMessage, strikesNow, strikePlan, strikeAfterYes, checkInsPaused, STRIKE_DEFAULT, STRIKE_TITLE, STRIKE_TEXT,
     distractedPrompt, markConfirmation, blockingConfirmation, sparedSessionConfirmation, staysOpenConfirmation,
     normalizeDefaultMinutes, registrableDomain, noteSessionBlock, sessionCovers, sessionScope,
     opinionHits, pageScopeKey, verdictScope, MULTI_PURPOSE, SEED_17, seedDefaults,

@@ -3109,12 +3109,17 @@ async function answerCheckIn(tab, answer) {
     answer === "no" ? "checkin answer no" : "checkin answer yes", null, d.chat ? "chat" : "");
   if (answer === "no") {
     /* No judgement: back to the page, and the site counts as distracting.
-     * Follow-up 0 means this answer does not schedule another prompt. */
+     * Follow-up 0 means this answer does not schedule another prompt.
+     * The strike stays: it was counted when this check-in came due. */
     d.answered = "no";
     d.marked = true;
     await markDistraction(back);
     if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
-  } else d.answered = "yes";
+  } else {
+    d.answered = "yes";
+    const cur = await loadStrikes();
+    await saveStrikes(W.strikeAfterYes(cur.count));
+  }
   dwellByTab.set(tab.id, d);
   try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
   return { ok: true };

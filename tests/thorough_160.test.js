@@ -88,7 +88,7 @@ test("check-in counts ignored answers and Auto lock waits for N", () => {
   assert.strictEqual(followClose.which, "follow");
 });
 
-test("1.9.2.0 strike rule: every shown check-in counts; the one after the limit starts a session", () => {
+test("1.9.2.0 strike rule: a due check-in counts; Yes takes it back; the one after the limit starts a session", () => {
   assert.strictEqual(W.strikeLimitOf({}), 2);
   assert.strictEqual(W.strikeLimitOf({ strikeLimit: 0 }), 0);
   assert.strictEqual(W.strikeLimitOf({ strikeLimit: "5" }), 5);
@@ -107,6 +107,9 @@ test("1.9.2.0 strike rule: every shown check-in counts; the one after the limit 
   count = two.count;
   const three = W.strikePlan(count, 2); assert.strictEqual(three.action, "session"); assert.strictEqual(three.count, 0);
   assert.strictEqual(W.strikePlan(50, 0).action, "show");
+  assert.strictEqual(W.strikeAfterYes(1), 0);
+  assert.strictEqual(W.strikeAfterYes(2), 1);
+  assert.strictEqual(W.strikeAfterYes(0), 0);
   // Copy: under 25 words, one physical action, no lost-time words.
   assert.ok(W.STRIKE_TEXT.split(/\s+/).length < 25);
   assert.doesNotMatch(W.STRIKE_TEXT, /wast|lost|minutes|hours|time/i);

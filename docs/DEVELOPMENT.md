@@ -170,6 +170,14 @@ firefox-ctl mcp --http
 
 ## Tests
 
+GitHub Actions runs the add-on checks on Linux with no Mac or Windows tools. Same command locally:
+
+```bash
+node tools/run-extension-tests.js
+```
+
+That is the Node tests for the add-on (not the Mac/Windows installer) and the Python stdlib tests for the helper. Extra, slower loops:
+
 ```bash
 python3 -m unittest tests.test_similar tests.test_bridge tests.test_mcp guard.tests.test_guard
 node --test tests/watch_logic.test.js tests/focus_logic.test.js tests/calibration.test.js tests/regressions.test.js
