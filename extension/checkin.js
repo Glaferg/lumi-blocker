@@ -8,9 +8,9 @@
     if (!btn) return;
     btn.disabled = true;
     const answer = btn.dataset.answer;
-    if (browserApi && browserApi.runtime) {
-      try { await browserApi.runtime.sendMessage({ cmd: "checkin-answer", answer: answer, tab: tab }); }
-      catch (err) { btn.disabled = false; }
-    }
+    if (answer !== "yes" && answer !== "no") { btn.disabled = false; return; }
+    if (!browserApi || !browserApi.runtime) { btn.disabled = false; return; }
+    try { await browserApi.runtime.sendMessage({ cmd: "checkin-answer", answer: answer, tab: tab }); }
+    catch (err) { btn.disabled = false; }
   });
 })();

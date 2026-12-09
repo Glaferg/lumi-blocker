@@ -173,6 +173,7 @@ function renderExtra(prefs) {
   if (check) check.value = prefs.checkInMinutes > 0 ? prefs.checkInMinutes : ((globalThis.WatchLogic && globalThis.WatchLogic.CHECKIN_DEFAULT_MINUTES) || 10);
   if (follow) follow.value = prefs.followUpMinutes || 0;
   if (strike && document.activeElement !== strike) strike.value = prefs.strikeLimit == null ? 2 : prefs.strikeLimit;
+  renderCheckInLevel(prefs.level);
   renderAiChat(prefs);
   renderSearchResults(prefs);
   renderShadowMode(prefs);
@@ -232,11 +233,17 @@ async function saveAiChat() {
   await api.runtime.sendMessage({ cmd: "set-ai-chat", on: !!onEl.checked, minutes });
 }
 
+function renderCheckInLevel(level) {
+  const note = document.getElementById("checkin-level-note");
+  if (note) note.hidden = level === "thorough";
+}
+
 function renderLevel(prefs, gemma) {
   const level = (prefs && prefs.level) || "balanced";
   const radio = document.querySelector('#levels input[name="level"][value="' + level + '"]');
   if (radio) radio.checked = true;
   renderGemma(level, gemma);
+  renderCheckInLevel(level);
 }
 
 async function load() {
