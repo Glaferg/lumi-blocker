@@ -1,0 +1,18 @@
+If macOS says "Install Lumi" Not Opened (or the app bounces in the Dock and nothing appears)
+==========================================================================================
+
+Lumi's helper is not signed with an Apple developer certificate, so macOS holds
+apps that came from a browser download. Nothing is wrong with your Mac.
+
+Easiest fix: paste this one line into Terminal (Applications > Utilities > Terminal)
+and press Return. It downloads the same helper without the browser flag and opens it:
+
+curl -fsSL -o ~/Downloads/Install-Lumi-mac.zip https://github.com/Glaferg/lumi-blocker/releases/latest/download/Install-Lumi-mac.zip && rm -rf ~/Downloads/Install-Lumi-mac && ditto -x -k ~/Downloads/Install-Lumi-mac.zip ~/Downloads/Install-Lumi-mac && open ~/Downloads/Install-Lumi-mac/"Install Lumi.app"
+
+Already downloaded it? Type this in Terminal, then drag Install Lumi.app onto the window and press Return:
+
+xattr -dr com.apple.quarantine
+
+Then open Install Lumi.app again.
+
+Or use System Settings: Privacy & Security, scroll down, choose Open Anyway next to "Install Lumi", then sign in.

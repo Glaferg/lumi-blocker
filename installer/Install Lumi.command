@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lumi Thorough Mode installer 1.9.2.0.
+# Lumi Thorough Mode installer __LUMI_VERSION__.
 # macOS only. Uses the Ollama.app bundled CLI. No Homebrew, no Xcode, no Python.
 # Safe to run again. It does not change any other software.
 set -euo pipefail

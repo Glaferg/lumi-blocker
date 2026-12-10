@@ -273,3 +273,27 @@ test("real-Mac fixes: no NSAttributedString, arch-aware centering, native launch
   assert.match(launcher, /sysctl\.proc_translated/);
   assert.match(launcher, /exec \/usr\/bin\/arch -arm64 \/bin\/bash "\$0" "\$@"/);
 });
+
+test("the installers carry the add-on's current version, never a stale label", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
+  const getText = async (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+  const getBytes = async (p) => new Uint8Array(fs.readFileSync(path.join(ROOT, p)));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumi-ver-"));
+  for (const [name, build] of [["i.zip", () => install.buildMacZip(getText, getBytes, "")], ["u.zip", () => install.buildUninstallMacZip(getText, getBytes)]]) {
+    fs.writeFileSync(path.join(dir, name), await build());
+    const out = spawnSync("python3", ["-c", "import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1])\nfor n in z.namelist():\n  if n.endswith(('Info.plist','.command')): sys.stdout.write(z.read(n).decode())", path.join(dir, name)], { encoding: "utf8" });
+    assert.strictEqual(out.status, 0, out.stderr);
+    assert.ok(!out.stdout.includes("__LUMI_VERSION__"), name + " still has the placeholder");
+    assert.ok(!/installer 1\.9\.2\.0|<string>1\.9\.2\.0/.test(out.stdout), name + " still says 1.9.2.0");
+    assert.ok(out.stdout.includes("<string>" + manifest.version + "</string>"), name + " plist lacks " + manifest.version);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the Mac zip explains the macOS Not Opened block with a Terminal line that skips the quarantine flag", () => {
+  const note = fs.readFileSync(path.join(ROOT, "installer/mac/If-macOS-says-Not-Opened.txt"), "utf8");
+  assert.match(note, /curl -fsSL -o ~\/Downloads\/Install-Lumi-mac\.zip https:\/\/github\.com\/Glaferg\/lumi-blocker\/releases\/latest\/download\/Install-Lumi-mac\.zip/);
+  assert.match(note, /xattr -dr com\.apple\.quarantine/);
+  assert.match(note, /Open Anyway/);
+  assert.ok(install.MAC_APP_FILES.some((f) => f.name === "If macOS says Not Opened.txt"));
+});

@@ -1,0 +1,55 @@
+name: mac installer fix
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/mac-installer-fix]
+jobs:
+  launch:
+    name: launch on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build zip and test the launch paths
+        run: bash .github/scripts/mac-fix-check.sh 2>&1 | tee "$RUNNER_TEMP/fix.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/fix/shots
+            ${{ runner.temp }}/fix.log
+          retention-days: 7
+  engine:
+    name: full install engine on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the install engine for real (Ollama + gemma3:4b)
+        run: |
+          set -x
+          export LUMI_ORIGIN="moz-extension://c1e2e3e4-0000-4000-8000-abcd1234ef00"
+          uname -m; df -h / | tail -1
+          perl -e 'alarm 1500; exec @ARGV' bash "installer/Install Lumi.command" < /dev/null 2>&1 | tee "$RUNNER_TEMP/engine.log"
+          echo "engine exit=${PIPESTATUS[0]}"
+          ls "$HOME/Library/Logs/Lumi/" 2>&1; tail -40 "$HOME/Library/Logs/Lumi/install.log" 2>&1 || true
+          "$HOME/Applications/Ollama.app/Contents/Resources/ollama" list 2>&1 || /Applications/Ollama.app/Contents/Resources/ollama list 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-${{ matrix.os }}
+          path: ${{ runner.temp }}/engine.log
+          retention-days: 7

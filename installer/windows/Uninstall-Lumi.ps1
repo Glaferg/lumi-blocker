@@ -1,4 +1,4 @@
-# Lumi uninstaller 1.9.2.0. Shows what will be removed and asks first.
+# Lumi uninstaller __LUMI_VERSION__. Shows what will be removed and asks first.
 # Never deletes documents, Firefox profiles, or Cold Turkey.
 param(
     [switch]$DryRun,
