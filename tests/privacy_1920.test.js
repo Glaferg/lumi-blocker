@@ -17,7 +17,7 @@ test("manifest declares what Lumi reads and hands to local Gemma and the helper"
     "searchTerms", "bookmarksInfo"];
   for (const k of dc.required) assert.ok(taxonomy.includes(k), k);
   assert.ok(Number(m.browser_specific_settings.gecko.strict_min_version) >= 140, "built-in consent needs 140+");
-  assert.strictEqual(m.version, "2.1.1");
+  assert.strictEqual(m.version, "2.1.2");
   assert.strictEqual(m.incognito, undefined, "private windows: Lumi may run, but stores nothing (see background.js isPrivateTab)");
 });
 

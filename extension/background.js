@@ -863,8 +863,16 @@ function lumiVersion() {
   try { return (browser.runtime.getManifest() || {}).version || "1.9.2.0"; } catch (e) { return "1.9.2.0"; }
 }
 function isSearchDecisionUrl(url) {
-  const host = W.hostOf(url || "");
-  return !!(S.searchQuery(url) && (W.isKnownSearchEngineHost(host) || W.looksLikeSearchResults(url)));
+  /* 2.1.2: a helper that is missing or throws must never stop a check. This is
+   * only a label for the decision log, so any failure means "not a search". */
+  try {
+    const host = W.hostOf(url || "");
+    if (!S.searchQuery(url)) return false;
+    if (W.isKnownSearchEngineHost(host)) return true;
+    const looks = typeof W.looksLikeSearchResults === "function" ? W.looksLikeSearchResults
+      : (typeof S.looksLikeSearchResults === "function" ? S.looksLikeSearchResults : null);
+    return !!(looks && looks(url));
+  } catch (e) { return false; }
 }
 function decisionPageType(url) {
   return isSearchDecisionUrl(url) ? "search" : "site";
@@ -1847,10 +1855,12 @@ async function maybeSimilar(tab, opts) {
           confidence: v.confidence, category: v.category, words: v.words,
           pass: v.pass, originalUrl: v.originalUrl, originalTitle: v.originalTitle
         }]);
-      } else if (v && isSearchDecisionUrl(url)) {
-        logSearchVerdict(url, tab.title || "", v, "left open");
-      } else if (v && asked && !v.stale && !v.moved) {
-        logSearchVerdict(url, tab.title || "", v, "left open");   // a site check that asked, so web-app checks can be counted
+      } else if (v) {
+        /* Logging only. It runs after the verdict, so it can never undo a cover or a close. */
+        try {
+          if (isSearchDecisionUrl(url) || (asked && !v.stale && !v.moved))
+            logSearchVerdict(url, tab.title || "", v, "left open");   // a site check that asked, so web-app checks can be counted
+        } catch (e) { /* ignore */ }
       }
     } finally { semBusy.delete(key); }
     const again = semRetry.get(tab.id);

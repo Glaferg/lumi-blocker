@@ -1520,7 +1520,7 @@
     applyBetaIdentity, BETA_CODES, knownBetaCode, CHECKIN_LEAD_MS, CHECKIN_DEFAULT_MINUTES,
     CHECKIN_AWAY_MS, stepCheckInDwell, freshVerdictAction, noteAccessAsk,
     checkInClearlyWork, checkInConfidence, CHECKIN_GRACE_MS, appScopeKey,
-    SEARCH_HOSTS, isKnownSearchEngineHost, UNDO_CLOSE_MS, dropWholeSearchExceptions, planUndoClose, liftSessionBlock,
+    SEARCH_HOSTS, isKnownSearchEngineHost, looksLikeSearchResults, UNDO_CLOSE_MS, dropWholeSearchExceptions, planUndoClose, liftSessionBlock,
     AI_CHAT_DEFAULT_MINUTES, clampChatMinutes, COVER_DEFAULT_SECONDS, clampCoverSeconds, chatCheckOn, chatDrifted, planChatScreen,
     scopeLabel, pageScopeKeys, markKey, markKeys,
     checkInEnabled, checkInMinutesOf, followUpMinutesOf, checkInPlan, longWorkLabels, httpLeft,
