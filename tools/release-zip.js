@@ -89,16 +89,23 @@ const ROOT = path.join(__dirname, "..");
     { name: MAC_APP + "Resources/Lumi.icns", src: "installer/mac/Lumi.icns" },
     { name: MAC_APP + "Resources/lumi-active.png", src: "extension/icons/active-128.png" },
     { name: MAC_APP + "Resources/lumi-happy.png", src: "extension/icons/happy-128.png" },
-    { name: "Install Lumi.command", engine: true, mode: 0o100755 }
+    { name: "Install Lumi.command", engine: true, mode: 0o100755 },
+    { name: "If macOS says Not Opened.txt", src: "installer/mac/If-macOS-says-Not-Opened.txt", text: true }
   ];
 
+  /* The installers carry the add-on's own version, so their label never goes stale. */
+  async function stampVersion(getText, text) {
+    const v = JSON.parse(await getText("extension/manifest.json")).version;
+    return String(text).split("__LUMI_VERSION__").join(v);
+  }
+
   async function buildMacZip(getText, getBytes, origin) {
-    const engine = await buildCommandText(getText, origin);
+    const engine = await stampVersion(getText, await buildCommandText(getText, origin));
     const entries = [];
     for (const f of MAC_APP_FILES) {
       if (f.dir) entries.push({ name: f.name, mode: 0o40755 });
       else if (f.engine) entries.push({ name: f.name, data: engine, mode: f.mode });
-      else if (f.text) entries.push({ name: f.name, data: await getText(f.src), mode: f.mode || 0o100644 });
+      else if (f.text) entries.push({ name: f.name, data: await stampVersion(getText, await getText(f.src)), mode: f.mode || 0o100644 });
       else entries.push({ name: f.name, data: await getBytes(f.src), mode: 0o100644 });
     }
     return zipStoreMany(entries);
@@ -140,7 +147,7 @@ const ROOT = path.join(__dirname, "..");
     const entries = [];
     for (const f of UNINSTALL_MAC_APP_FILES) {
       if (f.dir) entries.push({ name: f.name, mode: 0o40755 });
-      else if (f.text) entries.push({ name: f.name, data: await getText(f.src), mode: f.mode || 0o100644 });
+      else if (f.text) entries.push({ name: f.name, data: await stampVersion(getText, await getText(f.src)), mode: f.mode || 0o100644 });
       else entries.push({ name: f.name, data: await getBytes(f.src), mode: 0o100644 });
     }
     return zipStoreMany(entries);
@@ -149,7 +156,7 @@ const ROOT = path.join(__dirname, "..");
   async function buildUninstallWinZip(getText, getBytes) {
     const entries = [];
     for (const f of UNINSTALL_WIN_FILES) {
-      entries.push({ name: f.name, data: f.text ? await getText(f.src) : await getBytes(f.src), mode: f.mode || 0o100644 });
+      entries.push({ name: f.name, data: f.text ? await stampVersion(getText, await getText(f.src)) : await getBytes(f.src), mode: f.mode || 0o100644 });
     }
     return zipStoreMany(entries);
   }
@@ -172,7 +179,7 @@ const ROOT = path.join(__dirname, "..");
     for (const n of share) list.push({ name: "share/" + n, src: "installer/windows/share/" + n, text: true });
     const entries = [];
     for (const f of list) {
-      entries.push({ name: f.name, data: f.text ? await getText(f.src) : await getBytes(f.src), mode: f.mode || 0o100644 });
+      entries.push({ name: f.name, data: f.text ? await stampVersion(getText, await getText(f.src)) : await getBytes(f.src), mode: f.mode || 0o100644 });
     }
     return entries;
   }

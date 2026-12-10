@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lumi uninstaller 1.9.2.0.
+# Lumi uninstaller __LUMI_VERSION__.
 # macOS. Removes what Install Lumi added. Never touches documents, Firefox
 # profiles, or Cold Turkey. Safe to run again.
 set -euo pipefail

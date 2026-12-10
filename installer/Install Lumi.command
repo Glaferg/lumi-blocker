@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lumi Thorough Mode installer 1.9.2.0.
+# Lumi Thorough Mode installer __LUMI_VERSION__.
 # macOS only. Uses the Ollama.app bundled CLI. No Homebrew, no Xcode, no Python.
 # Safe to run again. It does not change any other software.
 set -euo pipefail
@@ -333,7 +333,7 @@ install_ollama() {
   curl -fsSL -o "${zip}" "https://ollama.com/download/Ollama-darwin.zip" >>"${LOG_FILE}" 2>&1 &
   BG_PID=$!
   while kill -0 "${BG_PID}" 2>/dev/null; do
-    bytes="$(wc -c < "${zip}" 2>/dev/null | tr -d ' ' || printf '0')"
+    bytes="$({ [[ -f "${zip}" ]] && wc -c < "${zip}" | tr -d ' '; } || printf '0')"
     if [[ "${bytes}" =~ ^[0-9]+$ && "${bytes}" -gt 0 ]]; then
       mb=$((bytes / 1048576))
       show_progress_line "  Downloading Ollama... ${mb} MB"

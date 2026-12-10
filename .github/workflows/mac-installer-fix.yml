@@ -1,0 +1,74 @@
+name: mac installer fix
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/mac-installer-fix]
+jobs:
+  launch:
+    name: launch on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build zip and test the launch paths
+        run: |
+          bash .github/scripts/mac-fix-check.sh > "$RUNNER_TEMP/fix.log" 2>&1 < /dev/null; rc=$?
+          cat "$RUNNER_TEMP/fix.log"
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/fix/shots
+            ${{ runner.temp }}/fix.log
+          retention-days: 7
+  engine:
+    name: full install engine on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the install engine for real (Ollama + gemma3:4b)
+        run: |
+          set +e
+          export LUMI_ORIGIN="moz-extension://c1e2e3e4-0000-4000-8000-abcd1234ef00"
+          uname -m; df -h / | tail -1
+          run_engine() { perl -e 'alarm 1500; exec @ARGV' bash "installer/Install Lumi.command" < /dev/null; }
+          echo "##### pass 1 (installs Ollama.app; a headless runner may not start its server)"
+          run_engine > "$RUNNER_TEMP/engine.log" 2>&1; echo "pass 1 exit=$?" | tee -a "$RUNNER_TEMP/engine.log"
+          APP=/Applications/Ollama.app; [ -d "$APP" ] || APP="$HOME/Applications/Ollama.app"
+          CLI="$APP/Contents/Resources/ollama"; ls -la "$CLI"; file "$CLI"
+          if ! curl -fs --max-time 2 http://127.0.0.1:11434/api/version; then
+            echo "##### starting ollama serve by hand, as the Ollama app would"
+            OLLAMA_ORIGINS="*" nohup "$CLI" serve > "$RUNNER_TEMP/serve.log" 2>&1 &
+            sleep 8; curl -fs http://127.0.0.1:11434/api/version
+          fi
+          echo "##### pass 2 (pulls the model and verifies)"
+          run_engine >> "$RUNNER_TEMP/engine.log" 2>&1; rc=$?; echo "pass 2 exit=$rc" | tee -a "$RUNNER_TEMP/engine.log"
+          cat "$RUNNER_TEMP/engine.log" | tr '\r' '\n' | grep -v "^ *Downloading" | tail -60
+          tail -30 "$HOME/Library/Logs/Lumi/install.log" 2>&1 || true
+          "$CLI" list 2>&1
+          cp "$HOME/Library/Logs/Lumi/install.log" "$RUNNER_TEMP/install.log" 2>/dev/null || true
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/engine.log
+            ${{ runner.temp }}/install.log
+            ${{ runner.temp }}/serve.log
+          retention-days: 7
