@@ -26,7 +26,7 @@ LINE="$(grep -E '^curl -fsSL' "chk/If macOS says Not Opened.txt")"
 echo "note line: $LINE"
 LOCAL="$(printf '%s' "$LINE" | sed 's#https://github.com/Glaferg/lumi-blocker/releases/latest/download/#http://127.0.0.1:8765/#; s#~/Downloads#'"$OUT"'/dl#g')"
 mkdir -p dl
-( cd serve && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > ../srv.pid )
+( cd serve && nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 </dev/null & )
 sleep 2
 bash -c "$LOCAL"; echo "line exit=$?"
 APP="$OUT/dl/Install-Lumi-mac/Install Lumi.app"
@@ -43,5 +43,5 @@ xattr -dr com.apple.quarantine "q/Install Lumi.app"
 TO 15 /usr/bin/open "q/Install Lumi.app"; echo "open exit=$?"
 sleep 12; screencapture -x shots/f2-after-xattr.png
 PID=$(pgrep -f installer-ui.js | head -1); [[ -n "$PID" ]] && echo "RESULT F2: running" || echo "RESULT F2: NOT RUNNING"
-pkill -f installer-ui.js; kill "$(cat srv.pid)" 2>/dev/null
+pkill -f installer-ui.js; pkill -f "http.server 8765"; pkill -9 -f "AppTranslocation" ; true
 echo done
