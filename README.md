@@ -18,7 +18,7 @@ You can change every setting after setup.
 
 ### Firefox add-on
 
-Download the signed add-on from the [latest GitHub release](https://github.com/Glaferg/lumi-blocker/releases/latest): `lumi-focus-2.1.1-signed.xpi`.
+Download the signed add-on from the [latest GitHub release](https://github.com/Glaferg/lumi-blocker/releases/latest): [`lumi-focus-signed.xpi`](https://github.com/Glaferg/lumi-blocker/releases/latest/download/lumi-focus-signed.xpi) always points at the newest version. The same file is also attached with its version in the name (for example `lumi-focus-2.1.2-signed.xpi`).
 
 Open it in Firefox (File → Open File, or drag it onto `about:addons`). Firefox will ask you to confirm the install.
 
@@ -31,13 +31,13 @@ Thorough mode needs a small helper so Lumi can talk to a local model. Lumi’s s
 You can also download the installers from the same release:
 
 - **Mac:** `Install-Lumi-mac.zip` — contains `Install Lumi.app` and `Install Lumi.command`
-- **Windows:** `Install-Lumi.exe` — one-file Windows setup with the Lumi window (2.1.1). The older `Install-Lumi-windows.zip` is still attached as a fallback.
+- **Windows:** `Install-Lumi.exe` — one-file Windows setup with the Lumi window. The older `Install-Lumi-windows.zip` is still attached as a fallback.
 
 The helper installs Ollama, gets Gemma ready, and lets Lumi talk to it. You can remove it later.
 
 On Windows, open `Install-Lumi.exe` in Downloads (no zip to extract). Windows will probably say it does not recognize the app, because the installer is not signed yet. Choose **More info**, then **Run anyway** (or **Run** if it asks "Do you want to run this file?"). Windows Security (Defender) can occasionally flag the small unsigned helper, `LumiHelper.exe`; if it does, open Windows Security, then Protection history, choose Allow, and run setup again. The installer needs Windows 10 or 11, Firefox 142 or newer, and about 10 GB of free space. It downloads Ollama (about 1.9 GB) and Gemma (about 3 GB), then offers Firefox the newest signed Lumi Focus add-on; Firefox asks before adding it. To remove it, use **Uninstall Lumi** in the Start menu, or the uninstaller below, then remove the add-on in `about:addons`. This installer has been tested on GitHub's Windows runner but not yet on a physical Windows PC.
 
-On a Mac, if you see a warning that the app can’t be checked, right-click it and choose Open, or use System Settings → Privacy & Security → Open Anyway. The Mac app is not yet signed with an Apple Developer ID.
+On a Mac, if you see a warning that the app can’t be checked (“Not Opened”), right-click it and choose Open, or use System Settings → Privacy & Security → Open Anyway. The Mac app is not yet signed with an Apple Developer ID. The zip also includes `If macOS says Not Opened.txt` with these steps.
 
 
 ## Uninstall
