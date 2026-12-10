@@ -43,6 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run the install engine for real (Ollama + gemma3:4b)
         run: |
+          set +e
           export LUMI_ORIGIN="moz-extension://c1e2e3e4-0000-4000-8000-abcd1234ef00"
           uname -m; df -h / | tail -1
           run_engine() { perl -e 'alarm 1500; exec @ARGV' bash "installer/Install Lumi.command" < /dev/null; }
