@@ -1,0 +1,26 @@
+name: mac installer launch diag
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/mac-intel-hang]
+jobs:
+  diag:
+    name: launch on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Launch published installer
+        run: bash .github/scripts/mac-launch-diag.sh 2>&1 | tee "$RUNNER_TEMP/diag.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/hang
+            ${{ runner.temp }}/diag.log
+          retention-days: 7
