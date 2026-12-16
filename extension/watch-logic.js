@@ -1462,6 +1462,28 @@
     if (vac.endsAt >= midnight || now >= midnight) return "midnight";
     return "ended";
   }
+  /* 2.1.9: what to write in the decision log when the saved vacation changes.
+   * Compares the old and new saved value. Returns null when nothing should be logged.
+   * reason (end only): "scheduled" it ran out, "midnight" the midnight reset, "early" it was ended. */
+  function vacationLogEvent(oldVac, newVac, now) {
+    const valid = v => !!v && v.endsAt > 0 && v.startedAt > 0;
+    const was = valid(oldVac), is = valid(newVac);
+    if (!was && is) return { action: "vacation start", durationSec: Math.max(0, Math.round((newVac.endsAt - newVac.startedAt) / 1000)), reason: "" };
+    if (was && is) {
+      if (newVac.startedAt === oldVac.startedAt && newVac.endsAt > oldVac.endsAt)
+        return { action: "vacation extend", durationSec: Math.max(0, Math.round((newVac.endsAt - newVac.startedAt) / 1000)), reason: "" };
+      if (newVac.startedAt !== oldVac.startedAt)
+        return { action: "vacation start", durationSec: Math.max(0, Math.round((newVac.endsAt - newVac.startedAt) / 1000)), reason: "" };
+      return null;
+    }
+    if (was && !is) {
+      const kind = vacationEndKind(oldVac, now);
+      const reason = kind === "ended" ? "scheduled" : kind === "midnight" ? "midnight" : "early";
+      const stop = Math.min(now, oldVac.endsAt, nextMidnight(oldVac.startedAt));
+      return { action: "vacation end", durationSec: Math.max(0, Math.round((stop - oldVac.startedAt) / 1000)), reason };
+    }
+    return null;
+  }
   /* addMs extends a running vacation, or starts one. Never past 12h from now. */
   function planVacation(vac, addMs, now) {
     const add = Math.max(0, Number(addMs) || 0);
@@ -1528,7 +1550,7 @@
     distractedPrompt, markConfirmation, blockingConfirmation, sparedSessionConfirmation, staysOpenConfirmation,
     normalizeDefaultMinutes, registrableDomain, noteSessionBlock, sessionCovers, sessionScope,
     opinionHits, opinionKey, opinionMixed, allowEntryFor, allowCovers, allowAdd, allowRemoveFor, groupAllowed, normalizeOpinionEntry, migrateOpinion, groupOpinion, pageScopeKey, verdictScope, MULTI_PURPOSE, SEED_17, seedDefaults,
-    VACATION_MAX_MS, nextMidnight, vacationActive, vacationEndKind, planVacation, vacationGate,
+    VACATION_MAX_MS, nextMidnight, vacationActive, vacationEndKind, vacationLogEvent, planVacation, vacationGate,
     longVacationLabels, vacationRowVisible, vacationStatus, VACATION_END_COPY,
     VACATION_DURING_SESSION };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

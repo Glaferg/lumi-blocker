@@ -96,5 +96,17 @@ class CheckInActions(unittest.TestCase):
             self.assertEqual(row["pageType"], "site")
         self.assertIsNone(dl.normalize_record({"action": "made up"}))
 
+    def test_vacation_rows_keep_duration_and_reason(self):
+        import decision_log as dl
+        for action in ("vacation start", "vacation extend", "vacation end"):
+            row = dl.normalize_record({"action": action, "durationSec": 1800, "rule": "scheduled", "pageType": "site"})
+            self.assertEqual(row["action"], action)
+            self.assertEqual(row["durationSec"], 1800)
+            self.assertEqual(row["rule"], "scheduled")
+        self.assertNotIn("durationSec", dl.normalize_record({"action": "closed", "host": "a.test"}))
+        self.assertEqual(dl.normalize_record({"action": "vacation end", "durationSec": "90"})["durationSec"], 90)
+        self.assertEqual(dl.normalize_record({"action": "vacation end", "durationSec": -5})["durationSec"], 0)
+        self.assertNotIn("durationSec", dl.normalize_record({"action": "vacation end", "durationSec": "abc"}))
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ function pageLabel(url) {
 }
 
 (async () => {
+  const browserApi = globalThis.browser;
   const el = document.getElementById("msg");
   const params = new URLSearchParams(location.search);
   if (params.get("cover") === "1") {
@@ -31,15 +32,79 @@ function pageLabel(url) {
     document.title = "Checking...";
     requestAnimationFrame(() => el.classList.add("shown"));
     const back = params.get("back");
-    setTimeout(() => {
+    const coverTab = params.get("tab");
+    let backTimer = setTimeout(() => {
       if (back && /^https?:/i.test(back)) location.replace(back);
       else history.back();
     }, 20000);
+    /* 2.1.9 Soft-cover mode: the checking cover stays and fades into the
+     * "Close this tab" message instead of the tab being closed. */
+    let held = false;
+    const holdKey = "coverHold:" + coverTab;
+    const applyHold = (hold) => {
+      if (held || !hold) return;
+      held = true;
+      clearTimeout(backTimer);
+      el.classList.remove("shown");
+      face.style.transition = "opacity 600ms ease";
+      face.style.opacity = "0";
+      el.style.transition = "opacity 600ms ease";
+      el.style.opacity = "0";
+      setTimeout(() => {
+        face.hidden = true;
+        el.textContent = DEFAULT_TEXT;
+        document.title = DEFAULT_TITLE;
+        el.style.transition = "";
+        el.classList.remove("shown");
+        void el.offsetWidth;
+        el.classList.add("shown");
+        el.style.opacity = "";
+        const box = document.getElementById("outlier");
+        if (hold.button && back && /^https?:/i.test(back) && box) {
+          document.getElementById("outlier-note").textContent = OUTLIER_NOTE;
+          const actions = document.getElementById("outlier-actions");
+          actions.textContent = "";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = OUTLIER_BUTTON;
+          const where = pageLabel(back);
+          if (where) {
+            const cap = document.createElement("span");
+            cap.className = "where";
+            cap.textContent = where;
+            button.appendChild(cap);
+          }
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            document.getElementById("outlier-note").textContent = "OK";
+            await new Promise(resolve => setTimeout(resolve, 700));
+            let ok = true;
+            try {
+              const r = await browserApi.runtime.sendMessage({ cmd: "not-distraction", url: back, sameTab: false, liftCover: true });
+              ok = !!(r && r.ok);
+            } catch (e) { ok = false; }
+            if (!ok) { button.disabled = false; return; }
+            document.getElementById("outlier-note").textContent = OUTLIER_DONE;
+            button.remove();
+          });
+          actions.appendChild(button);
+          box.hidden = false;
+          requestAnimationFrame(() => box.classList.add("shown"));
+        }
+      }, 600);
+    };
+    if (browserApi && browserApi.storage) {
+      browserApi.storage.local.get(holdKey).then(r => applyHold(r && r[holdKey])).catch(() => {});
+      if (browserApi.storage.onChanged) {
+        browserApi.storage.onChanged.addListener((changes, area) => {
+          if (area === "local" && changes[holdKey]) applyHold(changes[holdKey].newValue);
+        });
+      }
+    }
     return;
   }
   const tab = params.get("tab");
   let data = null;
-  const browserApi = globalThis.browser;
   try {
     if (browserApi && browserApi.storage) {
       const k = "msg:" + tab;

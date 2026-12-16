@@ -111,7 +111,7 @@ function boot(opts) {
     __lumiExpose(x) { exposed = x; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "starter-deck.js", "sorter-logic.js", "onboarding-logic.js", "focus-logic.js", "judge-queue.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "starter-deck.js", "sorter-logic.js", "onboarding-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   api.exposed = exposed;

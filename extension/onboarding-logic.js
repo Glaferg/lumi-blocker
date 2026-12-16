@@ -114,6 +114,15 @@
       ]
     },
     {
+      id: "tabs", kind: "single",
+      prompt: "When a tempting tab is already open, what helps you most?",
+      options: [
+        { id: "close", label: "Closing it, so it's out of sight", reply: "Then I'll close it quietly, and you can start fresh." },
+        { id: "save", label: "Closing it, but keeping it for later", reply: "Lovely. I'll close it and keep it safe for after." },
+        { id: "cover", label: "Leaving it open, with a cover over it", reply: "I can do that. An open tab often tugs a wandering mind back, so closing stays an option anytime." }
+      ]
+    },
+    {
       id: "rabbit", kind: "single",
       prompt: "Does searching sometimes pull you into a rabbit hole?",
       options: [
@@ -225,6 +234,9 @@
     return {
       defaultMinutes: groove ? groove.minutes : 15,
       blockingStrictness: answers.popup === "pause" ? "gentle" : "close",
+      /* 2.1.9: Close distractions (default) or Hide distractions (held cover, tab stays open). */
+      distractingTabAction: answers.tabs === "cover" ? "soft" : "close",
+      cacheDistractions: answers.tabs === "save",
       checkInOn: on,
       checkInMinutes: mins,
       followUpMinutes: 0,
@@ -316,10 +328,23 @@
       "I'll keep an eye on " + words + ".",
       render("Untick anything you use for {thing}.", answers)
     ], control: "sites" });
-    cards.push({ id: "close", lines: [
-      "When a page pulls you away, I'll " + (s.blockingStrictness === "gentle" ? "show a gentle note first." : "close it quietly."),
-      answers.popup === "pause" ? "You said a moment to choose helps more." : "You said having it gone helps you start again."
-    ], control: "close" });
+    /* 2.1.9: the tabs card comes first, so switching it never moves the card in view. */
+    if (s.distractingTabAction === "soft") {
+      cards.push({ id: "tabs", lines: [
+        "When a page pulls you away, I'll cover it and leave the tab open.",
+        "An open tab often tugs a wandering mind back. Closing is here whenever you'd like it."
+      ], control: "tabs" });
+    } else {
+      cards.push({ id: "tabs", lines: [
+        s.cacheDistractions ? "Tempting tabs already open when we start: I'll close them and keep them for after."
+                            : "Tempting tabs already open when we start: I'll close them quietly.",
+        s.cacheDistractions ? "You said you like to keep them for later." : "You said having them out of sight helps."
+      ], control: "tabs" });
+      cards.push({ id: "close", lines: [
+        "When a page pulls you away, I'll " + (s.blockingStrictness === "gentle" ? "show a gentle note first." : "close it quietly."),
+        answers.popup === "pause" ? "You said a moment to choose helps more." : "You said having it gone helps you start again."
+      ], control: "close" });
+    }
     if (s.checkInOn) {
       const lines = [
         "After " + s.checkInMinutes + " minutes on a site, I'll ask, \"Are you on track?\" Any answer is okay.",

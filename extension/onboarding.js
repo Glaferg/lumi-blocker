@@ -182,6 +182,12 @@
       p.appendChild(chips([10, 15, 25, 45, 60, 90], final.defaultMinutes, v => v + " min", v => { final.defaultMinutes = v; }));
     } else if (c.control === "close") {
       p.appendChild(chips(["close", "gentle"], final.blockingStrictness, v => v === "close" ? "Close it quietly" : "Show a gentle note first", v => { final.blockingStrictness = v; }));
+    } else if (c.control === "tabs") {
+      const cur = final.distractingTabAction === "soft" ? "cover" : (final.cacheDistractions ? "save" : "close");
+      p.appendChild(chips(["close", "save", "cover"], cur, v => v === "close" ? "Close them" : v === "save" ? "Close and keep for later" : "Cover them, keep tabs open", v => {
+        final.distractingTabAction = v === "cover" ? "soft" : "close";
+        final.cacheDistractions = v === "save";
+      }));
     } else if (c.control === "checkin") {
       p.appendChild(chips([false, true], final.checkInOn, v => v ? "Check in with me" : "No check-ins", v => { final.checkInOn = v; if (v && !final.checkInMinutes) final.checkInMinutes = 10; }));
       if (final.checkInOn) {

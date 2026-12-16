@@ -46,10 +46,10 @@ test("allowed sites is minimized the same way as Lumi's Opinion", () => {
   assert.match(html, /id="allowed-clear"[^>]*class="quiet"/);
 });
 
-test("Sort More Sites! is a green pill next to the distraction profile", () => {
+test("Sort more sites! is a green pill next to the distraction profile", () => {
   const block = html.slice(html.indexOf("heading-row"), html.indexOf("Calibration"));
   assert.match(block, /<h2>Distraction profile<\/h2>/);
-  assert.match(block, /<button id="sort-history" type="button">Sort More Sites!<\/button>/);
+  assert.match(block, /<button id="sort-history" type="button">Sort more sites!<\/button>/);
   assert.match(block, /id="reset"[^>]*class="lumi-outline"/);
   assert.match(block, /Reset distraction profile/);
   assert.match(js, /sort-history"\)\.addEventListener\("click"/);

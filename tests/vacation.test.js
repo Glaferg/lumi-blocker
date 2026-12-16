@@ -73,7 +73,7 @@ function boot(opts) {
     prefs: { level: "thorough", checkInOn: true, checkInMinutes: 1, defaultMinutes: 15 },
     settings: { sites: ["reddit.com"], exceptions: [], similar: false, lumiOpinion: [] }
   }, opts.store || {});
-  const created = [], removed = [], updated = [], alarms = [], icons = [], commandListeners = [];
+  const created = [], removed = [], updated = [], alarms = [], icons = [], commandListeners = [], posted = [];
   let exposed = null;
   const listeners = [];
   let tabs = opts.tabs || [];
@@ -81,7 +81,7 @@ function boot(opts) {
     runtime: {
       getURL: (p) => "moz-extension://lumi/" + String(p).replace(/^\//, ""),
       getManifest: () => ({ version: "1.9.1.6" }),
-      connectNative: () => ({ postMessage() {}, onMessage: { addListener() {} }, onDisconnect: { addListener() {} } }),
+      connectNative: () => ({ postMessage(m) { posted.push(m); }, onMessage: { addListener() {} }, onDisconnect: { addListener() {} } }),
       onMessage: { addListener(fn) { listeners.push(fn); } },
       sendMessage: async () => ({})
     },
@@ -121,7 +121,7 @@ function boot(opts) {
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "background.js"])
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"])
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   async function send(msg, sender) {
     for (const fn of listeners) {
@@ -138,7 +138,7 @@ function boot(opts) {
       if (ret && typeof ret.then === "function") await ret;
     }
   }
-  return { store, created, removed, updated, alarms, icons, send, command, get exposed() { return exposed; },
+  return { store, created, removed, updated, alarms, icons, posted, send, command, get exposed() { return exposed; },
            setTabs(t) { tabs = t; } };
 }
 
@@ -445,4 +445,55 @@ test("1.9.2.0: Close distractions re-checks a search page even without the welco
   await new Promise(r => setTimeout(r, 40));
   const r = await b.send({ cmd: "vacation-close-distractions" });
   assert.deepStrictEqual([r.ok, r.closed, b.removed], [true, 1, [7]]);
+});
+
+
+/* ---------- 2.1.9: vacation logging (Developer Settings, off by default) ---------- */
+test("2.1.9 vacationLogEvent: start, extend, and the three end reasons", () => {
+  const t0 = new Date(2026, 11, 10, 9, 0, 0).getTime();
+  const v1 = { startedAt: t0, endsAt: t0 + 30 * 60000 };
+  assert.deepStrictEqual(W.vacationLogEvent(null, v1, t0), { action: "vacation start", durationSec: 1800, reason: "" });
+  const v2 = { startedAt: t0, endsAt: t0 + 45 * 60000 };
+  assert.deepStrictEqual(W.vacationLogEvent(v1, v2, t0 + 60000), { action: "vacation extend", durationSec: 2700, reason: "" });
+  assert.strictEqual(W.vacationLogEvent(v1, v1, t0 + 60000), null);
+  assert.deepStrictEqual(W.vacationLogEvent(v1, null, t0 + 31 * 60000), { action: "vacation end", durationSec: 1800, reason: "scheduled" });
+  assert.deepStrictEqual(W.vacationLogEvent(v1, null, t0 + 10 * 60000), { action: "vacation end", durationSec: 600, reason: "early" });
+  const late = { startedAt: new Date(2026, 11, 10, 23, 30, 0).getTime(), endsAt: new Date(2026, 11, 11, 1, 0, 0).getTime() };
+  const ev = W.vacationLogEvent(late, null, new Date(2026, 11, 11, 0, 5, 0).getTime());
+  assert.strictEqual(ev.reason, "midnight");
+  assert.strictEqual(ev.durationSec, 1800);
+  assert.strictEqual(W.vacationLogEvent(null, null, t0), null);
+});
+
+test("2.1.9 vacation rows are written only when Developer Settings logging is on", async () => {
+  const off = boot();
+  await new Promise(r => setTimeout(r, 40));
+  await off.send({ cmd: "vacation-start", minutes: 30 });
+  await off.send({ cmd: "vacation-end" });
+  assert.ok(!off.posted.some(m => m && m.type === "logDecision" && /^vacation (start|extend|end)$/.test(m.args && m.args.action)), "off by default");
+
+  const on = boot({ store: { prefs: { level: "thorough", checkInOn: true, checkInMinutes: 1, defaultMinutes: 15, logVacation: true } } });
+  await new Promise(r => setTimeout(r, 40));
+  await on.send({ cmd: "vacation-start", minutes: 30 });
+  await on.send({ cmd: "vacation-start", minutes: 15 });
+  await on.send({ cmd: "vacation-end" });
+  const rows = on.posted.filter(m => m && m.type === "logDecision" && /^vacation (start|extend|end)$/.test(m.args && m.args.action)).map(m => m.args);
+  assert.deepStrictEqual(rows.map(r => r.action), ["vacation start", "vacation extend", "vacation end"], JSON.stringify(rows));
+  assert.strictEqual(rows[0].durationSec, 1800);
+  assert.strictEqual(rows[1].durationSec, 2700);
+  assert.strictEqual(rows[2].rule, "early");
+  assert.ok(rows[2].durationSec >= 0 && rows[2].durationSec < 5);
+  for (const r of rows) assert.ok(!("url" in r) && !("title" in r) && !("query" in r), "no page data");
+});
+
+test("2.1.9 Developer Settings: collapsed section with the off-by-default checkbox", async () => {
+  const html = fs.readFileSync(path.join(EXT, "options.html"), "utf8");
+  assert.match(html, /<details class="section" id="sec-dev">/);
+  assert.doesNotMatch(html, /<details[^>]*id="sec-dev"[^>]*open/);
+  assert.match(html, /<input id="log-vacation-on" type="checkbox">/);
+  const b = boot();
+  await new Promise(r => setTimeout(r, 40));
+  const prefs = await b.send({ cmd: "set-log-vacation", on: true });
+  assert.strictEqual(prefs.logVacation, true);
+  assert.strictEqual((await b.send({ cmd: "set-log-vacation", on: false })).logVacation, false);
 });

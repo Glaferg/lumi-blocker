@@ -206,6 +206,11 @@ function renderExtra(prefs) {
   prefs = prefs || {};
   const strict = document.querySelector('#strictness input[value="' + (prefs.blockingStrictness === "gentle" ? "gentle" : "close") + '"]');
   if (strict) strict.checked = true;
+  const softTop = prefs.distractingTabAction === "soft";
+  const top = document.querySelector('#distracting-tab input[value="' + (softTop ? "soft" : "close") + '"]');
+  if (top) top.checked = true;
+  const strictBox = document.getElementById("strictness");
+  if (strictBox) strictBox.hidden = softTop;
   const check = document.getElementById("checkin-minutes");
   const follow = document.getElementById("follow-minutes");
   const strike = document.getElementById("strike-limit");
@@ -324,12 +329,54 @@ document.getElementById("strictness").addEventListener("change", async () => {
   const picked = document.querySelector('#strictness input:checked');
   await api.runtime.sendMessage({ cmd: "set-strictness", strictness: picked ? picked.value : "close" });
 });
+document.getElementById("distracting-tab").addEventListener("change", async () => {
+  const picked = document.querySelector('#distracting-tab input:checked');
+  const soft = !!picked && picked.value === "soft";
+  const strictBox = document.getElementById("strictness");
+  if (strictBox) strictBox.hidden = soft;
+  await api.runtime.sendMessage({ cmd: "set-distracting-tab-action", action: soft ? "soft" : "close" });
+});
 document.getElementById("search-results-on").addEventListener("change", () => saveSearchResults());
 document.getElementById("ai-chat-on").addEventListener("change", () => saveAiChat());
 document.getElementById("ai-chat-minutes").addEventListener("change", () => saveAiChat());
 document.getElementById("timer-done-on").addEventListener("change", async (e) => {
   await api.runtime.sendMessage({ cmd: "set-timer-done", on: !!e.target.checked });
 });
+/* 2.1.9: Developer Settings */
+async function renderDev() {
+  const box = document.getElementById("log-vacation-on");
+  if (!box) return;
+  let p = null;
+  try { p = (await api.storage.local.get("prefs")).prefs || {}; } catch (e) { p = {}; }
+  box.checked = p.logVacation === true;
+}
+document.getElementById("log-vacation-on").addEventListener("change", async (e) => {
+  await api.runtime.sendMessage({ cmd: "set-log-vacation", on: !!e.target.checked });
+});
+renderDev();
+/* 2.1.9: Cache previously open distractions */
+async function renderCache() {
+  let st = null;
+  try { st = await api.runtime.sendMessage({ cmd: "distraction-cache-status" }); } catch (e) { st = null; }
+  const box = document.getElementById("cache-distractions-on");
+  const btn = document.getElementById("restore-distractions");
+  const count = document.getElementById("cache-count");
+  if (!st || !box) return;
+  box.checked = st.on === true;
+  btn.disabled = !(st.count > 0) || st.active === true;
+  count.textContent = st.count > 0 ? (st.count === 1 ? "1 tab saved." : st.count + " tabs saved.") : "No tabs saved.";
+}
+document.getElementById("cache-distractions-on").addEventListener("change", async (e) => {
+  await api.runtime.sendMessage({ cmd: "set-cache-distractions", on: !!e.target.checked });
+  await renderCache();
+});
+document.getElementById("restore-distractions").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  const r = await api.runtime.sendMessage({ cmd: "restore-distractions" });
+  if (r && r.hint) document.getElementById("cache-count").textContent = r.hint;
+  else await renderCache();
+});
+renderCache();
 document.getElementById("cover-on").addEventListener("change", () => saveCover());
 document.getElementById("cover-pause").addEventListener("change", () => saveCover());
 async function saveCover() {
@@ -530,7 +577,7 @@ async function renderSorter() {
   const t = document.getElementById("sorter-titles");
   if (t) t.checked = !rec || rec.keepTitles !== false;
   const f = document.getElementById("sorter-forget");
-  if (f) { f.disabled = !rec; f.textContent = "Forget what I taught Lumi"; }
+  if (f) { f.disabled = !rec; f.textContent = "Forget sorted sites"; }
 }
 document.getElementById("sorter-titles").addEventListener("change", async (e) => {
   await api.runtime.sendMessage({ cmd: "sorter-keep-titles", on: !!e.target.checked });

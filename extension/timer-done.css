@@ -11,3 +11,5 @@ h1 { margin: 0 0 1.6rem; color: var(--sage); font-weight: 300; font-size: clamp(
 #ok { padding: 0.5rem 1.6rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { main { animation: none; } }
+.actions.stack { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; }
+main.leaving { transition: opacity 400ms ease; opacity: 0; }

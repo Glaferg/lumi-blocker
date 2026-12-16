@@ -28,6 +28,9 @@ ACTIONS = (
     "checkin answer no",
     "checkin ignored",
     "vacation label",
+    "vacation start",
+    "vacation extend",
+    "vacation end",
 )
 PAGE_TYPES = ("search", "site")
 
@@ -122,6 +125,12 @@ def normalize_record(rec, when=None):
         "version": _clip(rec.get("version") or "1.9.2.1", "version"),
         "shadow": shadow,
     }
+    dur = rec.get("durationSec")
+    if dur is not None and dur != "" and not isinstance(dur, bool):
+        try:
+            out["durationSec"] = max(0, min(int(float(dur)), 86400))
+        except (TypeError, ValueError):
+            pass
     if rec.get("exception"):
         out["exception"] = _clip(rec.get("exception"), "exception")
     if rec.get("title"):

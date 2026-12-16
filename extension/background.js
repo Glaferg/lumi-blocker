@@ -208,6 +208,7 @@ async function cmdReopen(a) {
 const W = globalThis.WatchLogic;
 const S = globalThis.SimilarLogic;
 const F = globalThis.FocusLogic;
+const DC = globalThis.DistractionCache;
 const SETTINGS_KEY = "settings";
 const APPROVALS_KEY = "approvals";
 /* Lumi's Ed25519 public key. Only Lumi holds the private key; it is not on this Mac. */
@@ -235,7 +236,9 @@ async function loadVacation() {
   return vacationCache;
 }
 async function saveVacation(v) {
+  const before = vacationCache;
   vacationCache = v || null;
+  logVacationChange(before, vacationCache);
   if (!v) vacationSeenActive = false;
   else if (W.vacationActive(v, Date.now())) vacationSeenActive = true;
   try {
@@ -244,6 +247,18 @@ async function saveVacation(v) {
   } catch (e) { /* kept in memory */ }
   await scheduleVacationAlarm();
   try { updateToolbar(); } catch (e) { /* headless */ }
+}
+/* 2.1.9: Developer Settings > "Log vacation start, end and duration". Off by
+ * default. Writes only the action, the length in seconds and why it ended. */
+function logVacationChange(before, after) {
+  try {
+    if (!prefsCache || prefsCache.logVacation !== true) return;
+    const ev = W.vacationLogEvent(before, after, Date.now());
+    if (!ev) return;
+    const rec = { action: ev.action, durationSec: ev.durationSec, pageType: "site" };
+    if (ev.reason) rec.rule = ev.reason;
+    hostEvent("logDecision", Object.assign({ version: lumiVersion(), shadow: false }, rec));
+  } catch (e) { /* logging never changes a vacation */ }
 }
 async function scheduleVacationAlarm() {
   try { await browser.alarms.clear(VACATION_ALARM); } catch (e) { /* none */ }
@@ -336,6 +351,7 @@ async function startVacation(addMs) {
   if (plan.vacation !== vacationCache) await saveVacation(plan.vacation);
   if (plan.vacation && W.vacationActive(plan.vacation, Date.now())) vacationSeenActive = true;
   for (const id of [...dwellByTab.keys()]) await clearCheckIn(id);
+  if (!wasOn && plan.vacation && W.vacationActive(plan.vacation, Date.now())) { try { await releaseHeldCovers(); } catch (e) { /* ignore */ } offerCachedOnVacation(); }
   return plan;
 }
 /* A session cannot start during a vacation. The same controls add vacation
@@ -622,6 +638,8 @@ async function loadPrefs() {
     approvalMode: p.approvalMode === "lumi" ? "lumi" : "wait",
     lumiOpinionOn: p.lumiOpinionOn !== false,
     blockingStrictness: p.blockingStrictness === "gentle" ? "gentle" : "close",
+    /* 2.1.9: "When I open a distracting tab". Separate from Blocking strictness. */
+    distractingTabAction: (p.distractingTabAction === "soft" || p.blockingStrictness === "soft") ? "soft" : "close",
     /* 2.1.0: Beta Test Mode and Shadow mode left Settings, so they stay off after an upgrade. */
     betaTest: false,
     betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
@@ -635,7 +653,9 @@ async function loadPrefs() {
     aiChatCheckMinutes: W.clampChatMinutes(p.aiChatCheckMinutes == null ? W.AI_CHAT_DEFAULT_MINUTES : p.aiChatCheckMinutes),
     searchResultsCheckOn: p.searchResultsCheckOn !== false,
     shadowMode: false,
-    timerDoneInterrupt: p.timerDoneInterrupt === true
+    timerDoneInterrupt: p.timerDoneInterrupt === true,
+    cacheDistractions: p.cacheDistractions === true,
+    logVacation: p.logVacation === true
   };
   if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
   return prefsCache;
@@ -710,6 +730,84 @@ const inflight = new Set();
 function track(p) { inflight.add(p); p.finally(() => inflight.delete(p)); return p; }
 async function settle() { while (inflight.size) await Promise.allSettled([...inflight]); }
 
+/* 2.1.9 Soft-cover mode ("When I open a distracting tab: Soft-cover it").
+ * Instead of closing the tab, the non-lifting soft cover stays and fades into
+ * the "Close this tab" message. The page stays underneath; Ctrl+Alt+S lifts it.
+ * The "Not a distraction" button follows the Close-tab path: it is offered on
+ * the first close notification of the session only (watch.notified). */
+const heldCovers = new Map();   // tab id -> { url, button }
+function softCoverModeOn(prefs) {
+  return !!prefs && prefs.distractingTabAction === "soft";
+}
+function holdCoverKey(tabId) { return "coverHold:" + tabId; }
+function holdMessageCode(button, url) {
+  const label = (() => { try { const u = new URL(url); return u.hostname.toLowerCase().replace(/^www\./, "") + (!u.pathname || u.pathname === "/" ? "" : u.pathname.replace(/\/+$/, "")); } catch (e) { return ""; } })();
+  return "(function(){var el=document.getElementById('lumi-checking-cover');" +
+    "if(!el){el=document.createElement('div');el.id='lumi-checking-cover';el.setAttribute('role','status');" +
+    "el.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#1E222A;color:#E5E9F0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:300 22px/1.4 -apple-system,system-ui,sans-serif;opacity:0;transition:opacity 600ms ease';(document.documentElement||document.body).appendChild(el);}" +
+    "if(el.getAttribute('data-lumi-held'))return;el.setAttribute('data-lumi-held','1');" +
+    "el.style.transition='opacity 500ms ease';el.style.opacity='0';" +
+    "setTimeout(function(){el.textContent='';el.style.gap='0';" +
+    "var m=document.createElement('div');m.style.cssText='box-sizing:border-box;max-width:32ch;padding:3em 2em;font-size:clamp(22px,2.6vw,36px);line-height:1.55;text-align:center;white-space:pre-wrap;color:#E5E9F0;font-weight:300';m.textContent=" + JSON.stringify(DEFAULT_TEXT) + ";" +
+    "var line=document.createElement('div');line.style.cssText='width:2.5em;height:2px;margin:1.2em auto 0;border-radius:1px;background:#A3BE8C;opacity:.7';m.appendChild(line);el.appendChild(m);" +
+    (button ? ("var o=document.createElement('div');o.style.cssText='max-width:32ch;margin:0 1.5em 2em;text-align:center;font-weight:300;font-size:18px;line-height:1.5;color:#E5E9F0';" +
+    "var n=document.createElement('p');n.textContent='If this one was fine, it can come back.';n.style.margin='0 0 .8em';o.appendChild(n);" +
+    "var b=document.createElement('button');b.type='button';b.textContent='Not a distraction';b.style.cssText='display:block;margin:.7em auto 0;padding:.15em .2em;font:inherit;font-size:18px;color:#A3BE8C;background:#1E222A;cursor:pointer';" +
+    (label ? "var w=document.createElement('span');w.style.cssText='display:block;margin-top:.2em;color:#E5E9F0';w.textContent=" + JSON.stringify(label) + ";b.appendChild(w);" : "") +
+    "b.addEventListener('click',function(){b.disabled=true;n.textContent='OK';try{browser.runtime.sendMessage({cmd:'not-distraction',url:" + JSON.stringify(url) + ",liftCover:true});}catch(e){}});" +
+    "o.appendChild(b);el.appendChild(o);") : "") +
+    "el.style.transition='opacity 1500ms ease-out';requestAnimationFrame(function(){el.style.opacity='1';});},520);})();";
+}
+async function holdSoftCover(tab, pageUrl, button) {
+  const id = tab.id;
+  heldCovers.set(id, { url: pageUrl, button: !!button });
+  clearCoverWatchdog(id);
+  let live = "";
+  try { live = ((await browser.tabs.get(id)) || {}).url || ""; } catch (e) { return; }
+  if (isCoverPage(live) || coverNav.has(id)) {
+    softCoverTabs.set(id, { url: pageUrl, mode: "page" });
+    try { await browser.storage.local.set({ [holdCoverKey(id)]: { button: !!button, url: pageUrl } }); } catch (e) { /* ignore */ }
+    return;
+  }
+  let injected = false;
+  try { await browser.tabs.executeScript(id, { code: holdMessageCode(!!button, pageUrl) }); injected = true; } catch (e) { injected = false; }
+  if (injected) {
+    softCoverTabs.set(id, { url: pageUrl, mode: "inject" });
+    return;
+  }
+  if (!/^https?:/i.test(pageUrl)) return;
+  coverNav.set(id, pageUrl);
+  try { await browser.storage.local.set({ [holdCoverKey(id)]: { button: !!button, url: pageUrl } }); } catch (e) { /* ignore */ }
+  try {
+    await browser.tabs.update(id, { url: MSG_PAGE + "?cover=1&tab=" + id + "&back=" + encodeURIComponent(pageUrl) });
+    softCoverTabs.set(id, { url: pageUrl, mode: "page" });
+  } catch (e) { coverNav.delete(id); }
+}
+/* When the session is over, held soft covers lift by themselves and the
+ * original page is usable again. Unlike Ctrl+Alt+S this does not mark the page
+ * "not a distraction". */
+async function releaseHeldCovers() {
+  let stored = {};
+  try { stored = await browser.storage.local.get(null); } catch (e) { stored = {}; }
+  const ids = new Set([...heldCovers.keys()].map(Number));
+  for (const k of Object.keys(stored || {})) if (k.indexOf("coverHold:") === 0) ids.add(Number(k.slice("coverHold:".length)));
+  for (const id of ids) {
+    if (!Number.isInteger(id)) continue;
+    const rec = heldCovers.get(id) || stored[holdCoverKey(id)] || {};
+    let live = "";
+    try { live = ((await browser.tabs.get(id)) || {}).url || ""; } catch (e) { await clearHeldCover(id); continue; }
+    let original = rec.url || coverNav.get(id) || "";
+    if (!original && isCoverPage(live)) { try { original = new URL(live).searchParams.get("back") || ""; } catch (e) { original = ""; } }
+    await clearHeldCover(id);
+    try { await hideCover(id, true, original); } catch (e) { /* gone */ }
+  }
+}
+
+async function clearHeldCover(tabId) {
+  heldCovers.delete(tabId);
+  try { await browser.storage.local.remove(holdCoverKey(tabId)); } catch (e) { /* ignore */ }
+}
+
 async function gentleInPlace(tab, originalUrl, originalTitle, copy) {
   const url = originalUrl || tab.url || "";
   const title = originalTitle || tab.title || "";
@@ -728,7 +826,10 @@ function closeTabsForWatch(items) {
     const st = await loadWatch();
     if (!W.isActive(st, Date.now())) return 0;
     const data = await loadProfileData();
-    const shadow = (await loadPrefs()).shadowMode === true;
+    const prefsNow = await loadPrefs();
+    const shadow = prefsNow.shadowMode === true;
+    const softMode = softCoverModeOn(prefsNow);
+    const firstNotice = !st.notified;
     const done = [];
     async function take(cur, reason, host, extra) {
       extra = extra || {};
@@ -741,6 +842,7 @@ function closeTabsForWatch(items) {
       if (isPrivateTab(cur)) {
         // Close a listed site, remember nothing about it.
         if (!shadow && (reason === "exact" || reason === "session")) {
+          if (softMode) { try { await holdSoftCover(cur, pageUrl, false); } catch (e) { /* ignore */ } return; }
           try { await browser.tabs.remove(cur.id); } catch (e) { /* gone */ }
         }
         return;
@@ -755,6 +857,18 @@ function closeTabsForWatch(items) {
       }
       const row = { id: cur.id, host: host || W.hostOf(pageUrl), reason, title: pageTitle, url: pageUrl,
                     confidence: extra.confidence, category: extra.category, words: extra.words, gentle: !!extra.gentle };
+      if (softMode && !isOwnPage(cur.url || "") || (softMode && isCoverPage(cur.url || ""))) {
+        try { await holdSoftCover(cur, pageUrl, firstNotice); } catch (e) { return; }
+        row.soft = true;
+        row.gentle = !!(extra.gentle || reason === "session");
+        done.push(row);
+        logDecision({
+          url: pageUrl, title: pageTitle, rule: reason,
+          confidence: extra.confidence, category: extra.category,
+          pass: extra.pass, action: "closed", shadow: false
+        });
+        return;
+      }
       if (extra.gentle || reason === "session") {
         try { await gentleInPlace(cur, pageUrl, pageTitle); } catch (e) { return; }
         row.gentle = true;
@@ -762,7 +876,9 @@ function closeTabsForWatch(items) {
         done.push(row);
         return;
       }
+      const cacheRow = startTabCacheRow(cur, pageUrl, pageTitle);
       try { await browser.tabs.remove(cur.id); } catch (e) { return; }
+      if (cacheRow) await saveDistraction(cacheRow);
       done.push(row);
       logDecision({
         url: pageUrl, title: pageTitle, rule: reason,
@@ -841,7 +957,7 @@ function closeTabsForWatch(items) {
       const last = recoverable[recoverable.length - 1];
       lastForcedClose = { url: last.url, title: last.title || "", at: Date.now() };
     }
-    if (first && forced.length) {
+    if (first && forced.length && !softMode) {
       const backs = forced.map(d => d.url).filter(u => typeof u === "string" && /^https?:/i.test(u)).slice(0, 5);
       const q = backs.map(u => "back=" + encodeURIComponent(u)).join("&");
       await browser.tabs.create({ url: MSG_PAGE + "?tab=watch" + (q ? "&" + q : ""), active: true });
@@ -1330,6 +1446,18 @@ const skipUntil = new Map();
 const navGen = new Map();   // tab id -> how many times its http(s) URL changed
 const navUrl = new Map();   // tab id -> last real page (cover navigations do not count)
 const failedOpen = new Map(); // tab id -> URL we already returned to after a host error
+/* 2.1.5: tabs showing a soft cover right now (injected or our cover page), and
+ * tabs where Ctrl+Alt+S lifted the cover. The second one stops the check that is
+ * still running from closing or covering that page again. */
+const softCoverTabs = new Map();   // tab id -> { url, mode }
+const coverLifted = new Map();     // tab id -> { url }
+
+function coverLiftedFor(tabId, url) {
+  const slot = coverLifted.get(tabId);
+  if (!slot || typeof url !== "string" || !url) return false;
+  if (isOwnPage(url)) return true;
+  return !W.httpLeft(url, slot.url) && !W.httpLeft(slot.url, url);
+}
 
 /* A cover navigation is ours. The first real URL is generation 0.
  * A later different page bumps the generation so an in-flight verdict can be dropped. */
@@ -1371,12 +1499,16 @@ async function showCover(tab) {
   if (!tab || !Number.isInteger(tab.id)) return "none";
   if (prefsCache.checkBeforeVisit === false) return "none";
   if (coverNav.has(tab.id)) return "page";
-  if (await injectCover(tab.id)) return "inject";
+  if (await injectCover(tab.id)) {
+    softCoverTabs.set(tab.id, { url: tab.url || "", mode: "inject" });
+    return "inject";
+  }
   const url = tab.url || "";
   if (!/^https?:/i.test(url)) return "none";
   coverNav.set(tab.id, url);
   try {
     await browser.tabs.update(tab.id, { url: MSG_PAGE + "?cover=1&tab=" + tab.id + "&back=" + encodeURIComponent(url) });
+    softCoverTabs.set(tab.id, { url, mode: "page" });
     return "page";
   } catch (e) {
     coverNav.delete(tab.id);
@@ -1475,6 +1607,7 @@ async function hideCover(tabId, keepOpen, fallbackUrl) {
   try {
     await browser.tabs.executeScript(tabId, { code: "(function(){var n=document.getElementById('lumi-checking-cover');if(!n)return;n.id='lumi-checking-cover-leaving';n.style.pointerEvents='none';n.style.opacity='0';setTimeout(function(){n.remove();},320);})();" });
   } catch (e) { /* the tab may already be our page */ }
+  softCoverTabs.delete(tabId);
   const back = coverNav.get(tabId) || fallbackUrl || "";
   const drop = () => {
     coverNav.delete(tabId);
@@ -1604,6 +1737,8 @@ async function judgeStrict(tab, patterns, exceptions, prior, stamp, opts) {
       await rememberOpinion(startUrl, r);
   } finally {
     if (hostFailed && startUrl) failedOpen.set(tab.id, startUrl);
+    if (r && r.decision === "close" && coverLiftedFor(tab.id, startUrl))
+      r = Object.assign({}, r, { decision: "leave", coverLifted: true });
     const keep = !(r && r.decision === "close" && !r.moved && !r.stale);
     if (r && !keep && mode === "page") {
       r = Object.assign({}, r, {
@@ -1611,7 +1746,8 @@ async function judgeStrict(tab, patterns, exceptions, prior, stamp, opts) {
         originalTitle: title
       });
     }
-    if (mode !== "none") {
+    const holdInstead = !keep && softCoverModeOn(await loadPrefs());
+    if (mode !== "none" && !holdInstead) {
       let restore = keep;
       if (restore && mode === "page") {
         let liveUrl = "";
@@ -1792,6 +1928,10 @@ async function maybeSimilar(tab, opts) {
       if (failedOpen.get(tab.id) === url) return;
       failedOpen.delete(tab.id);
     }
+    if (coverLifted.has(tab.id)) {
+      if (coverLiftedFor(tab.id, url)) return;
+      coverLifted.delete(tab.id);
+    }
     if (S.isInterstitial(url, tab.title)) {
       if (W.urlMatches(url, st.patterns, st.exceptions)) await closeForWatch(tab);
       return;
@@ -1847,6 +1987,8 @@ async function maybeSimilar(tab, opts) {
         || !!(v && (v.stale || v.moved) && W.httpLeft(liveUrl, url));
       if (left) {
         if (live && liveUrl && !isOwnPage(liveUrl) && liveUrl !== url) follow = live;
+      } else if (v && v.decision === "close" && coverLiftedFor(tab.id, url)) {
+        /* Ctrl+Alt+S lifted the cover while this check ran: keep the page. */
       } else if (v && v.decision === "close") {
         const strictness = (await loadPrefs()).blockingStrictness;
         const gentle = strictness === "gentle" && !!(v.gentle || v.source === "lumi-opinion");
@@ -1881,6 +2023,7 @@ async function sweep() {
   const st = watchCache;
   if (!W.isActive(st, Date.now())) return;
   const tabs = await browser.tabs.query({});
+  noteStartTabs(tabs);
   await closeTabsForWatch(tabs.filter(t => shouldClose(t, st)).map(t => ({ tab: t, reason: "exact" })));
   const opinionOn = (await opinionHostsFor()).length > 0;
   if (st.similar || opinionOn) {
@@ -1891,6 +2034,105 @@ async function sweep() {
     const front = await activeTab();
     if (front && Number.isInteger(front.id)) checkPreSessionTab(front.id);
   }
+}
+
+/* 2.1.9 "Cache previously open distractions": the tabs open when this session
+ * started (tab id -> URL). Kept apart from preSession, which forgets a tab once
+ * it has been checked. */
+const startTabs = new Map();
+let startTabsFor = null;
+function noteStartTabs(tabs) {
+  const started = watchCache && watchCache.startedAt;
+  if (startTabsFor === started) return;
+  startTabsFor = started;
+  startTabs.clear();
+  for (const t of tabs || []) {
+    if (!t || !Number.isInteger(t.id) || isPrivateTab(t)) continue;
+    const url = t.url || "";
+    if (!/^https?:/i.test(url) || isOwnPage(url) || isForeignExtensionPage(url)) continue;
+    startTabs.set(t.id, url);
+  }
+}
+function startTabCacheRow(tab, pageUrl, pageTitle) {
+  if (!DC) return null;
+  const ok = DC.shouldSave({
+    on: prefsCache && prefsCache.cacheDistractions === true, private: isPrivateTab(tab), closed: true,
+    url: pageUrl, startUrl: startTabs.get(tab.id) || "",
+    samePage: (a, b) => !W.httpLeft(a, b)
+  });
+  if (!ok) return null;
+  return { url: pageUrl, title: pageTitle, at: Date.now(), cookieStoreId: tab.cookieStoreId,
+           groupId: tab.groupId, windowId: tab.windowId, index: tab.index };
+}
+let cacheChain = Promise.resolve();
+function saveDistraction(row) {
+  cacheChain = cacheChain.then(async () => {
+    const cur = (await browser.storage.local.get("distractionCache")).distractionCache || [];
+    if (DC) await browser.storage.local.set({ distractionCache: DC.addEntry(cur, row) });
+  }).catch(() => {});
+  return cacheChain;
+}
+async function distractionCacheList() {
+  try { return ((await browser.storage.local.get("distractionCache")).distractionCache || []).filter(e => e && e.url); }
+  catch (e) { return []; }
+}
+async function distractionCacheStatus() {
+  const prefs = await loadPrefs();
+  return { on: prefs.cacheDistractions === true, count: (await distractionCacheList()).length, active: W.isActive(watchCache, Date.now()) };
+}
+/* Restore every saved tab: same container and same tab group where Firefox
+ * still has them, otherwise a plain tab (and a new group for tabs that were
+ * grouped together). Not during a session, which would close them again. */
+async function restoreDistractions() {
+  if (W.isActive(await expireIfDue(), Date.now()))
+    return { ok: false, restored: 0, hint: "Your session is still running. Restore them when it ends." };
+  let restored = 0;
+  await (cacheChain = cacheChain.then(async () => {
+    if (!DC) return;
+    const plan = DC.planRestore((await browser.storage.local.get("distractionCache")).distractionCache || []);
+    const byGroup = new Map();
+    const keep = [];
+    for (const r of plan.rows) {
+      const info = { url: r.url, active: false };
+      if (Number.isInteger(r.windowId)) {
+        try { await browser.windows.get(r.windowId); info.windowId = r.windowId; } catch (e) { /* window gone */ }
+      }
+      let tab = null;
+      if (r.cookieStoreId) {
+        try { tab = await browser.tabs.create(Object.assign({}, info, { cookieStoreId: r.cookieStoreId })); } catch (e) { tab = null; }
+      }
+      if (!tab) {
+        try { tab = await browser.tabs.create(info); } catch (e) { tab = null; }
+      }
+      if (!tab) { keep.push(r); continue; }
+      restored += 1;
+      if (Number.isInteger(r.groupId)) {
+        if (!byGroup.has(r.groupId)) byGroup.set(r.groupId, []);
+        byGroup.get(r.groupId).push(tab.id);
+      }
+    }
+    if (browser.tabs && typeof browser.tabs.group === "function") {
+      for (const [gid, ids] of byGroup) {
+        let live = false;
+        try { live = (await browser.tabs.query({})).some(t => t && t.groupId === gid && ids.indexOf(t.id) === -1); } catch (e) { live = false; }
+        try {
+          if (live) await browser.tabs.group({ groupId: gid, tabIds: ids });
+          else await browser.tabs.group({ tabIds: ids });
+        } catch (e) { /* groups not available: plain tabs */ }
+      }
+    }
+    await browser.storage.local.set({ distractionCache: keep });
+  }).catch(() => {}));
+  return { ok: true, restored };
+}
+const VACATION_CACHE_PAGE = browser.runtime.getURL("vacation-cache.html");
+async function offerCachedOnVacation() {
+  try {
+    const prefs = await loadPrefs();
+    if (prefs.cacheDistractions !== true) return;
+    if (!(await distractionCacheList()).length) return;
+    await browser.tabs.create({ url: VACATION_CACHE_PAGE, active: true });
+  } catch (e) { /* no window */ }
 }
 
 let preSessionFor = null;   // startedAt of the session the list belongs to
@@ -1960,7 +2202,7 @@ async function expireIfDue() {
     await scheduleAlarm(next);
     // Only when a window actually ends. A resting status check must not
     // unload the embedding that Balanced just started.
-    if (wasRunning && !(next && next.active)) { stopEmbed(); preSession.clear(); sessionEnded(now, endsAt, early); }
+    if (wasRunning && !(next && next.active)) { stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); }
     return next;
   });
 }
@@ -2688,6 +2930,11 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await savePrefs(prefs);
       return prefs;
     }
+    if (msg.cmd === "set-distracting-tab-action") {
+      const prefs = Object.assign({}, await loadPrefs(), { distractingTabAction: msg.action === "soft" ? "soft" : "close" });
+      await savePrefs(prefs);
+      return prefs;
+    }
     if (msg.cmd === "set-beta") {
       const prefs = Object.assign({}, await loadPrefs(), {
         betaTest: msg.on === true,
@@ -2732,6 +2979,18 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await savePrefs(prefs);
       return prefs;
     }
+    if (msg.cmd === "set-log-vacation") {
+      const prefs = Object.assign({}, await loadPrefs(), { logVacation: msg.on === true });
+      await savePrefs(prefs);
+      return prefs;
+    }
+    if (msg.cmd === "set-cache-distractions") {
+      const prefs = Object.assign({}, await loadPrefs(), { cacheDistractions: msg.on === true });
+      await savePrefs(prefs);
+      return prefs;
+    }
+    if (msg.cmd === "distraction-cache-status") return distractionCacheStatus();
+    if (msg.cmd === "restore-distractions") return restoreDistractions();
     if (msg.cmd === "set-timer-done") {
       const prefs = Object.assign({}, await loadPrefs(), { timerDoneInterrupt: msg.on === true });
       await savePrefs(prefs);
@@ -2788,6 +3047,8 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: true, lumiOpinion: [] };
     }
     if (msg.cmd === "not-distraction") {
+      if (msg.liftCover && sender && sender.tab && Number.isInteger(sender.tab.id))
+        return liftSoftCover(sender.tab, msg.url);
       const tabId = msg.sameTab && sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : null;
       return cmdNotDistraction(msg.url, tabId != null ? { tabId } : undefined);
     }
@@ -2918,9 +3179,38 @@ async function undoLastClose(rec) {
   lastForcedClose = null;
   return result;
 }
+/* 2.1.5: is this tab showing a soft cover? Returns the covered page URL or "". */
+async function softCoverOn(tab) {
+  if (!tab || !Number.isInteger(tab.id)) return "";
+  const slot = softCoverTabs.get(tab.id);
+  if (slot && slot.url) return slot.url;
+  const live = tab.url || "";
+  if (isCoverPage(live)) {
+    let back = coverNav.get(tab.id) || "";
+    if (!back) { try { back = new URL(live).searchParams.get("back") || ""; } catch (e) { back = ""; } }
+    if (/^https?:/i.test(back)) return back;
+  }
+  return "";
+}
+
+/* Ctrl+Alt+S while the soft cover is up: keep the page (as the shortcut always
+ * does when it can) and lift the cover now. The running check cannot close it. */
+async function liftSoftCover(tab, original) {
+  if (isPrivateTab(tab)) return privateRefusal();
+  coverLifted.set(tab.id, { url: original });
+  softCoverTabs.delete(tab.id);
+  await clearHeldCover(tab.id);
+  const result = await cmdNotDistraction(original, { reopen: false });
+  await hideCover(tab.id, true, original);
+  if (result && result.ok) showBadge({ badge: "ok", badgeColor: "#A3BE8C", title: "This one stays open.", ms: 2600 });
+  return Object.assign({}, result || {}, { coverLifted: true });
+}
+
 async function cmdNotDistractionShortcut() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const url = tab && tab.url || "";
+  const covered = await softCoverOn(tab);
+  if (covered) return liftSoftCover(tab, covered);
   const undo = W.planUndoClose(lastForcedClose, Date.now());
   if (undo.undo) return undoLastClose(undo);
   if (isPrivateTab(tab)) return privateRefusal();
@@ -3087,11 +3377,16 @@ browser.tabs.onRemoved.addListener(id => {
   failedOpen.delete(id);
   coverNav.delete(id);
   coverBack.delete(id);
+  softCoverTabs.delete(id);
+  coverLifted.delete(id);
+  heldCovers.delete(id);
+  browser.storage.local.remove(holdCoverKey(id)).catch(() => {});
   stopCoverWatch(id);
   clearCoverWatchdog(id);
   skipUntil.delete(id);
   semRetry.delete(id);
   preSession.delete(id);
+  startTabs.delete(id);
   preSessionQueue.forget(id);
   clearCheckIn(id);
 });
@@ -3604,6 +3899,8 @@ async function cmdOnboardingApply(msg) {
   const prefs = Object.assign({}, cur, {
     defaultMinutes: W.normalizeDefaultMinutes(sug.defaultMinutes),
     blockingStrictness: sug.blockingStrictness === "gentle" ? "gentle" : "close",
+    distractingTabAction: sug.distractingTabAction === "soft" ? "soft" : "close",
+    cacheDistractions: sug.cacheDistractions === true,
     checkInOn: on,
     checkInMinutes: on ? mins : 0,
     followUpMinutes: 0,

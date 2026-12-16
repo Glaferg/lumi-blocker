@@ -35,6 +35,11 @@
     <h2>Lumi's Opinion</h2>
     <p>When Thorough is sure a site is distracting, Lumi remembers it here. Close tab is the usual result. Gentle interrupt is a separate choice under Blocking strictness. Your own list still closes outright. Always-allowed sites and sign-in pages stay open.</p>
     <label class="check"><input id="opinion-on" type="checkbox" checked> Use Lumi's Opinion</label>
+    <fieldset id="distracting-tab">
+      <legend>When I open a distracting tab:</legend>
+      <label><input type="radio" name="distracting-tab" value="close" checked> Close distractions</label>
+      <label><input type="radio" name="distracting-tab" value="soft"> Hide distractions</label>
+    </fieldset>
     <fieldset id="strictness">
       <legend>Blocking strictness</legend>
       <label><input type="radio" name="strictness" value="close" checked> Close tab</label>
@@ -57,11 +62,17 @@
     </p>
     <ul id="allowed-list" hidden></ul>
   </section>
+  <section class="section" id="sec-saved">
+    <h2>Saved distractions</h2>
+    <label class="check"><input id="cache-distractions-on" type="checkbox"> Save distracting tabs that were open when a session starts</label>
+    <p class="hint">Lumi still closes them, and remembers them so you can bring them back after the session, from the Timer Done! page or when a vacation starts. New distracting tabs still close right away and are not saved.</p>
+    <p class="row"><button type="button" id="restore-distractions" class="quiet" disabled>Restore distracting tabs</button> <span id="cache-count" class="hint"></span></p>
+  </section>
   <section class="section" id="sec-profile">
     <div class="heading-row">
       <h2>Distraction profile</h2>
       <span class="pills profile-pills">
-        <button id="sort-history" type="button">Sort More Sites!</button>
+        <button id="sort-history" type="button">Sort more sites!</button>
         <button id="reset" type="button" class="lumi-outline">Reset distraction profile</button>
       </span>
     </div>
@@ -69,7 +80,7 @@
     <p id="profile-line"></p>
     <p id="sorter-line" class="hint"></p>
     <label class="check"><input id="sorter-titles" type="checkbox" checked> Keep a few page titles on this computer (up to 3 per site)</label>
-    <p class="row"><button id="sorter-forget" type="button" class="quiet">Forget what I taught Lumi</button></p>
+    <p class="row"><button id="sorter-forget" type="button" class="quiet">Forget sorted sites</button></p>
     <h3>Calibration file</h3>
     <p class="hint">Add sites and word weights from a calibration file. Nothing is replaced. Export writes your profile in the same format.</p>
     <p class="row">
@@ -179,6 +190,11 @@
     <ul id="keys"></ul>
     <p class="hint">The usual keys are Ctrl+Alt+Period to mark a page, Ctrl+Alt+Comma for Help me focus, and Ctrl+Alt+S for Not a distraction. On a Mac those are Control+Option+Period, Control+Option+Comma, and Control+Option+S, so they stay off the Command shortcuts Firefox already uses.</p>
   </section>
+  <details class="section" id="sec-dev">
+    <summary><h2 style="display:inline">Developer Settings</h2></summary>
+    <label class="check"><input id="log-vacation-on" type="checkbox"> Log vacation start, end and duration</label>
+    <p class="hint">Off by default. When on, Lumi's helper on this computer records when a vacation starts, is extended and ends (with its length and why it ended). Nothing else about the vacation, and nothing leaves this computer.</p>
+  </details>
   <section class="danger-zone">
     <p class="row"><button id="delete-all" type="button" class="danger">Delete all settings and lists</button></p>
     <div id="delete-confirm" class="danger-confirm" hidden>

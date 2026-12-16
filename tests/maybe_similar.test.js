@@ -108,7 +108,7 @@ test("maybeSimilar runs with a non-empty Opinion list at every level and logs th
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   await new Promise(r => setTimeout(r, 40));
@@ -295,7 +295,7 @@ function bootThorough(reply, opts) {
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   api.exposed = exposed;
@@ -1200,4 +1200,122 @@ test("2.0.1: the I'm distracted button takes the page's site off the allowed lis
   assert.ok(r && r.ok !== false, JSON.stringify(r));
   assert.ok(!boot.store.profile.focusSites.includes("tv.test"), JSON.stringify(boot.store.profile.focusSites));
   assert.ok(boot.store.profile.focusSites.includes("keep.test"));
+});
+
+/* ---------- 2.1.5: Ctrl+Alt+S lifts a soft cover ---------- */
+async function pressShortcut(boot) {
+  for (const fn of boot.commandListeners) { const ret = fn("not-a-distraction"); if (ret && ret.then) await ret; }
+}
+async function waitFor(fn) {
+  for (let i = 0; i < 60; i++) { if (fn()) return true; await wait(15); }
+  return false;
+}
+const COVER_CLOSE = { decision: "close", similar: true, confidence: 0.95, category: "webcomic or manga", source: "model" };
+
+for (const mode of ["page", "inject"]) {
+  test("2.1.5 Ctrl+Alt+S lifts the " + mode + " soft cover and the pending close does not close the tab", async () => {
+    const boot = heldBoot(mode === "inject" ? { allowScript: true } : {});
+    await settleBoot(boot);
+    const url = "https://vrchat.example/home";
+    const tab = { id: 41, active: true, status: "complete", url, title: "VRChat home" };
+    boot.known.set(41, Object.assign({}, tab));
+    const pending = boot.exposed.maybeSimilar(tab);
+    const shown = await waitFor(() => mode === "inject"
+      ? boot.scripts.some(s => String(s).includes("lumi-checking-cover'"))
+      : boot.updated.some(u => String(u.info && u.info.url || "").includes("cover=1")));
+    assert.ok(shown, "cover should be up: " + JSON.stringify(boot.updated));
+    if (mode === "page") {
+      const cover = boot.updated.find(u => String(u.info && u.info.url || "").includes("cover=1"));
+      boot.known.get(41).url = cover.info.url;
+    }
+    await pressShortcut(boot);
+    if (mode === "page") {
+      assert.strictEqual(boot.known.get(41).url, url, "page cover should go back to the page");
+    } else {
+      assert.ok(boot.scripts.some(s => String(s).includes("lumi-checking-cover-leaving")), "injected cover should be removed");
+      assert.strictEqual(boot.known.get(41).url, url, "no reload");
+    }
+    assert.ok(boot.store.settings.exceptions.some(e => String(e).indexOf("vrchat.example") === 0),
+      "marked not a distraction: " + JSON.stringify(boot.store.settings.exceptions));
+    assert.ok(!boot.created.length, "no new tab");
+    await boot.answerAll(COVER_CLOSE);
+    await pending;
+    await wait(40);
+    assert.ok(!boot.removed.includes(41), "tab must not be closed after Ctrl+Alt+S, removed=" + JSON.stringify(boot.removed));
+    assert.strictEqual(boot.known.get(41).url, url);
+  });
+}
+
+test("2.1.5 Ctrl+Alt+S with no cover keeps the old undo-close behavior", async () => {
+  const boot = bootThorough(() => {});
+  await settleBoot(boot);
+  boot.store.watch = Object.assign({}, boot.store.watch, { sessionBlocked: ["noise.test"], exceptions: [] });
+  boot.exposed.noteForcedClose({ url: "https://noise.test/rain", title: "ambient", at: Date.now() });
+  boot.known.set(3, { id: 3, active: true, url: "https://example.test/", title: "Other" });
+  await pressShortcut(boot);
+  assert.ok(boot.badges.some(b => b.title === "Reopened and kept."), JSON.stringify(boot.badges));
+});
+
+
+/* ---------- 2.1.9: Cache previously open distractions ---------- */
+test("2.1.9 a listed tab open at session start is saved (with its container and group) and restored after the session", async () => {
+  const now = Date.now();
+  const boot = bootThorough(() => {}, { store: { prefs: { level: "thorough", lumiOpinionOn: true, defaultMinutes: 15, cacheDistractions: true },
+    watch: { active: false, patterns: [], exceptions: [], similar: true, closedCount: 0, recent: [] } } });
+  await settleBoot(boot);
+  boot.known.set(51, { id: 51, url: "https://www.reddit.com/r/aww", title: "aww", status: "complete", cookieStoreId: "firefox-container-1", groupId: 12, windowId: 1, index: 4 });
+  boot.known.set(52, { id: 52, url: "https://docs.test/notes", title: "Notes", status: "complete", active: true, windowId: 1, index: 5 });
+  const started = await send(boot, { cmd: "start", minutes: 30 });
+  assert.ok(started && started.active, JSON.stringify(started));
+  assert.ok(boot.removed.includes(51), "listed tab closed at start");
+  const saved = boot.store.distractionCache || [];
+  assert.strictEqual(saved.length, 1, JSON.stringify(saved));
+  assert.strictEqual(saved[0].url, "https://www.reddit.com/r/aww");
+  assert.strictEqual(saved[0].cookieStoreId, "firefox-container-1");
+  assert.strictEqual(saved[0].groupId, 12);
+  // A new distracting tab opened during the session still closes and is not saved.
+  const fresh = { id: 53, url: "https://www.reddit.com/r/pics", title: "pics", status: "complete" };
+  boot.known.set(53, fresh);
+  await boot.exposed.sweep();
+  assert.ok(boot.removed.includes(53));
+  assert.strictEqual((boot.store.distractionCache || []).length, 1, "new tabs are not saved");
+  // During the session, restore refuses.
+  const during = await send(boot, { cmd: "restore-distractions" });
+  assert.strictEqual(during.ok, false);
+  assert.ok(!boot.created.some(c => String(c.url).indexOf("reddit.com") === 0), JSON.stringify(boot.created));
+  // After the session ends, restore brings it back in its container.
+  boot.store.watch = Object.assign({}, boot.store.watch, { endsAt: Date.now() - 1000 });
+  const r = await send(boot, { cmd: "restore-distractions" });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(r.restored, 1);
+  const made = boot.created.find(c => c.url === "https://www.reddit.com/r/aww");
+  assert.ok(made, JSON.stringify(boot.created));
+  assert.strictEqual(made.cookieStoreId, "firefox-container-1");
+  assert.strictEqual(made.active, false);
+  assert.strictEqual(boot.store.distractionCache.length, 0);
+});
+
+test("2.1.9 nothing is saved when the setting is off, or from a private window", async () => {
+  const boot = bootThorough(() => {});
+  await settleBoot(boot);
+  boot.known.set(61, { id: 61, url: "https://www.reddit.com/r/aww", title: "aww", status: "complete" });
+  await boot.exposed.sweep();
+  assert.ok(boot.removed.includes(61));
+  assert.ok(!(boot.store.distractionCache || []).length, "off by default");
+  const boot2 = bootThorough(() => {}, { store: { prefs: { level: "thorough", cacheDistractions: true } } });
+  await settleBoot(boot2);
+  boot2.known.set(62, { id: 62, url: "https://www.reddit.com/r/aww", title: "aww", status: "complete", incognito: true });
+  await boot2.exposed.sweep();
+  assert.ok(boot2.removed.includes(62));
+  assert.ok(!(boot2.store.distractionCache || []).length, "private tabs are never saved");
+});
+
+test("2.1.9 status reports the setting and the count", async () => {
+  const boot = bootThorough(() => {}, { store: { prefs: { level: "thorough", cacheDistractions: true }, distractionCache: [{ url: "https://a.test/", at: 1 }] } });
+  await settleBoot(boot);
+  const st = await send(boot, { cmd: "distraction-cache-status" });
+  assert.strictEqual(st.on, true);
+  assert.strictEqual(st.count, 1);
+  const off = await send(boot, { cmd: "set-cache-distractions", on: false });
+  assert.strictEqual(off.cacheDistractions, false);
 });

@@ -88,6 +88,10 @@ If Ollama doesn't quit from the menu bar, run `osascript -e 'quit app "Ollama"'`
 
 **Fix:** quit Firefox completely (Cmd+Q) and open it again. If you updated Lumi recently, you can also reload it in `about:addons` (gear icon, then Reload, for temporary add-ons). You don't need to reinstall Lumi.
 
+## After a restart (Lumi 2.1.9 and later)
+
+Running **Install Lumi** from 2.1.9 or later updates the login helper (`com.lumi.ollama-origins`). After you log in it sets `OLLAMA_ORIGINS`, asks Ollama once, and if Ollama answers 403 (it started before the setting) it quits Ollama and reopens it with Lumi's origin. So the restart in check 3 should no longer be needed after a Mac restart.
+
 ## Still broken?
 
 Copy the output of the one-shot check above, plus these, and send them along with a short description of what you see (including the hover text of the Thorough light):

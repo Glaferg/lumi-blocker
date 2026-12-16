@@ -462,16 +462,64 @@ APP="$(app_path)"
 mkdir -p "${LAUNCH_DIR}" "${SUPPORT}"
 cat > "${HELPER}" <<EOF
 #!/bin/bash
+# Lumi login helper: give Ollama Lumi's origin, then make sure the running
+# Ollama actually uses it. Ollama.app can start at login before this runs, and
+# then it refuses Lumi (403) until it is restarted. Safe to run again.
 origin='${ORIGIN}'
 current="\$(launchctl getenv OLLAMA_ORIGINS || true)"
 case ",\${current}," in
-  *",\${origin},"*) exit 0 ;;
+  *",\${origin},"*) ;;
+  *)
+    if [[ -z "\${current}" ]]; then
+      launchctl setenv OLLAMA_ORIGINS "\${origin}"
+    else
+      launchctl setenv OLLAMA_ORIGINS "\${current},\${origin}"
+    fi ;;
 esac
-if [[ -z "\${current}" ]]; then
-  launchctl setenv OLLAMA_ORIGINS "\${origin}"
-else
-  launchctl setenv OLLAMA_ORIGINS "\${current},\${origin}"
-fi
+O="\$(launchctl getenv OLLAMA_ORIGINS || true)"
+[[ -n "\${LUMI_NO_RESTART:-}" ]] && exit 0
+probe() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST \
+    -H "Origin: \${origin}" -H 'Content-Type: application/json' \
+    -d '{"model":"lumi-origin-check"}' http://127.0.0.1:11434/api/show 2>/dev/null || true
+}
+missing_env() {
+  local pid env_line
+  for pid in \$(pgrep -x ollama 2>/dev/null); do
+    env_line="\$(ps -wwE -p "\${pid}" -o command= 2>/dev/null || true)"
+    case "\${env_line}" in
+      *OLLAMA_ORIGINS=*) ;;
+      *HOME=*) return 0 ;;
+    esac
+  done
+  return 1
+}
+restart_ollama() {
+  osascript -e 'tell application "Ollama" to quit' >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5; do pgrep -x Ollama >/dev/null 2>&1 || pgrep -x ollama >/dev/null 2>&1 || break; sleep 1; done
+  if pgrep -x Ollama >/dev/null 2>&1 || pgrep -x ollama >/dev/null 2>&1; then
+    # "User canceled" or a stuck quit: stop it directly.
+    pkill -x Ollama >/dev/null 2>&1 || true
+    pkill -x ollama >/dev/null 2>&1 || true
+    sleep 2
+  fi
+  open -g -a Ollama --env "OLLAMA_ORIGINS=\${O}" >/dev/null 2>&1 || true
+}
+restarted=0
+for _ in \$(seq 1 30); do
+  code="\$(probe)"
+  if [[ "\${code}" == "403" ]] || { [[ "\${code}" != "000" && -n "\${code}" ]] && missing_env; }; then
+    if [[ "\${restarted}" == "1" ]]; then sleep 2; continue; fi
+    restart_ollama
+    restarted=1
+    sleep 5
+    continue
+  fi
+  if [[ "\${code}" != "000" && -n "\${code}" ]]; then exit 0; fi
+  # Ollama is not answering yet (still starting, or not running). Wait a little.
+  sleep 2
+done
+exit 0
 EOF
 chmod 755 "${HELPER}"
 
@@ -494,7 +542,7 @@ cat > "${AGENT}" <<PLIST
 PLIST
 launchctl bootout "gui/${UID_NUM}/${AGENT_LABEL}" >>"${LOG_FILE}" 2>&1 || true
 launchctl bootstrap "gui/${UID_NUM}" "${AGENT}" >>"${LOG_FILE}" 2>&1 || true
-/bin/bash "${HELPER}" >>"${LOG_FILE}" 2>&1
+LUMI_NO_RESTART=1 /bin/bash "${HELPER}" >>"${LOG_FILE}" 2>&1
 
 printf '%s\n' "${ORIGIN}" > "${SUPPORT}/ollama-origin.txt"
 log_line "Configured LaunchAgent ${AGENT_LABEL}"

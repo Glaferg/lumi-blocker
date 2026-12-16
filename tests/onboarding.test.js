@@ -34,7 +34,7 @@ test("the interview never asks about a setting by name", () => {
   for (const id of ["stretch", "close", "checkin", "checkmin", "strike", "search", "ending"]) {
     assert.ok(!O.questionById(id), "removed direct settings question: " + id);
   }
-  for (const id of ["purpose", "wander", "why", "often", "after", "groove", "return", "reminders", "popup", "rabbit", "catch", "winding"]) {
+  for (const id of ["purpose", "wander", "why", "often", "after", "groove", "return", "reminders", "popup", "tabs", "rabbit", "catch", "winding"]) {
     assert.ok(O.questionById(id), "habit question present: " + id);
   }
 });
@@ -48,7 +48,7 @@ test("lint catches the words Lumi never says", () => {
 
 test("questions are a single open path; every habit is asked", () => {
   const ids = a => O.visibleQuestions(a).map(q => q.id);
-  assert.deepStrictEqual(ids({}), ["purpose", "wander", "why", "often", "after", "groove", "return", "reminders", "popup", "rabbit", "catch", "winding"]);
+  assert.deepStrictEqual(ids({}), ["purpose", "wander", "why", "often", "after", "groove", "return", "reminders", "popup", "tabs", "rabbit", "catch", "winding"]);
   assert.strictEqual(O.nextQuestionId({}, null), "purpose");
   assert.strictEqual(O.nextQuestionId({}, "winding"), null);
   assert.strictEqual(O.prevQuestionId({}, "groove"), "after");
@@ -240,4 +240,34 @@ test("survey and installer buttons use the extension's filled and outlined pills
   assert.match(css, /\.btn\.quiet[^]*background:\s*transparent/);
   assert.match(css, /\.btn\.quiet[^]*border:\s*1px solid var\(--blue\)/);
   assert.match(css, /#go[^]*background:\s*var\(--blue\)/);
+});
+
+test("2.1.9 tabs question: Close is the default, save keeps them for later, cover hides with a gentle why", () => {
+  const none = O.settingsFor(Object.assign({}, base));
+  assert.strictEqual(none.distractingTabAction, "close");
+  assert.strictEqual(none.cacheDistractions, false);
+  const close = O.settingsFor(Object.assign({}, base, { tabs: "close" }));
+  assert.strictEqual(close.distractingTabAction, "close");
+  assert.strictEqual(close.cacheDistractions, false);
+  const save = O.settingsFor(Object.assign({}, base, { tabs: "save" }));
+  assert.strictEqual(save.distractingTabAction, "close");
+  assert.strictEqual(save.cacheDistractions, true);
+  const cover = O.settingsFor(Object.assign({}, base, { tabs: "cover", popup: "pause" }));
+  assert.strictEqual(cover.distractingTabAction, "soft");
+  assert.strictEqual(cover.blockingStrictness, "gentle", "Gentle interrupt mapping is unchanged");
+  const q = O.questionById("tabs");
+  assert.strictEqual(q.options[0].id, "close", "Close is listed first");
+  const reply = O.optionOf(q, "cover").reply;
+  assert.match(reply, /wandering mind/);
+  assert.deepStrictEqual(O.lintLine(reply), []);
+  for (const a of [close, save, cover]) {
+    const cards = O.reviewCards(Object.assign({}, base, { tabs: a === save ? "save" : a === cover ? "cover" : "close" }), a);
+    const tabs = cards.find(c => c.id === "tabs");
+    assert.ok(tabs, "tabs card present");
+    for (const l of tabs.lines) assert.deepStrictEqual(O.lintLine(l), [], l);
+    assert.strictEqual(!!cards.find(c => c.id === "close"), a !== cover, "Close tab / Gentle card only under Close");
+  }
+  const coverCard = O.reviewCards(Object.assign({}, base, { tabs: "cover" }), cover).find(c => c.id === "tabs");
+  assert.match(coverCard.lines.join(" "), /wandering mind/);
+  for (const o of q.options) assert.doesNotMatch(o.label + " " + o.reply, /(add|adhd|lost|wasted|hours)/i);
 });
