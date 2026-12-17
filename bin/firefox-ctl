@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""firefox-ctl: control Firefox tabs through the firefox-ctl extension.
+
+  firefox-ctl ping
+  firefox-ctl list [--match TEXT]
+  firefox-ctl open URL [--background]
+  firefox-ctl close ID | --match TEXT [--all]
+  firefox-ctl message ID | --match TEXT [--all] [--focus] [--title T] ["TEXT"]
+  firefox-ctl restore ID | --match TEXT [--all]
+  firefox-ctl closed [--max N] [--match TEXT]   (recently closed tabs/windows)
+  firefox-ctl reopen SESSION_ID
+  firefox-ctl watch --minutes N [--match HOST ...] [--sites-file PATH] [--no-similar]
+  firefox-ctl watch --status
+  firefox-ctl watch --stop        (only shortens to 15 min after the start)
+  firefox-ctl classify URL|TAB_ID [--title T] [--fresh]   (dry run of the similar-site check)
+  firefox-ctl request stop | remove HOST | similar-off | allow HOST | unallow HOST   (15-minute wait, or Lumi if that mode is on)
+  firefox-ctl approve PAYLOAD SIGNATURE                              (apply a request Lumi signed)
+  firefox-ctl level [light|balanced|thorough]
+  firefox-ctl setup --level LEVEL [--pull]
+  firefox-ctl config approval-mode [wait|lumi]
+  firefox-ctl sites [list|add|remove] [HOST]
+  firefox-ctl keywords [list|add|remove] [TEXT]
+  firefox-ctl mcp [--http] [--port N]
+  firefox-ctl decisions-summary [--days N]   (read-only week of local decision logs)
+
+Always prints one JSON object. Exit 0 on success, 1 on a command error,
+2 on usage error, 3 if the bridge isn't running (Firefox closed or the
+extension isn't installed).
+"""
+import argparse
+import json
+import os
+import socket
+import sys
+
+
+def state_dir():
+    return os.environ.get("FIREFOX_CTL_DIR") or os.path.join(os.path.expanduser("~"), ".firefox-ctl")
+
+
+DEFAULT_SITES = ["reddit.com", "tvtropes.org", "archiveofourown.org", "fanfiction.net", "tumblr.com",
+                 "deviantart.com", "pixiv.net", "wattpad.com", "knowyourmeme.com", "perchance.org",
+                 "4chan.org", "boards.4chan.org", "instagram.com", "tiktok.com", "x.com", "twitter.com",
+                 "facebook.com", "youtube.com/shorts"]
+
+
+def sites_path():
+    return os.path.join(state_dir(), "watch-sites.txt")
+
+
+def ensure_default_sites():
+    path = sites_path()
+    if not os.path.exists(path):
+        os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+        with open(path, "w") as f:
+            f.write("# Sites closed during `firefox-ctl watch`, one per line.\n"
+                    "# Each entry also covers its subdomains (reddit.com covers old.reddit.com).\n")
+            f.write("\n".join(DEFAULT_SITES) + "\n")
+    return path
+
+
+def read_sites(path):
+    """Site lines; lines starting with '!' are exceptions (never closed), e.g. !music.youtube.com"""
+    with open(path) as f:
+        return [l.split("#", 1)[0].strip() for l in f if l.split("#", 1)[0].strip()]
+
+
+def split_sites(lines):
+    sites, exc = [], []
+    for l in lines:
+        (exc if l.startswith("!") else sites).append(l.lstrip("!").strip())
+    return [s for s in sites if s], [e for e in exc if e]
+
+
+def emit(obj, code):
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
+    sys.exit(code)
+
+
+def load_state():
+    path = os.path.join(state_dir(), "bridge.json")
+    try:
+        with open(path) as f:
+            st = json.load(f)
+        return int(st["port"]), str(st["token"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def call(cmd, args, timeout=25, quiet=False):
+    st = load_state()
+    if not st and quiet:
+        return None
+    if not st:
+        emit({"ok": False, "error": "bridge not running: is Firefox open with the firefox-ctl extension installed?"}, 3)
+    port, token = st
+    req = json.dumps({"token": token, "cmd": cmd, "args": args}) + "\n"
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+            s.sendall(req.encode("utf-8"))
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+    except OSError as e:
+        if quiet:
+            return None
+        emit({"ok": False, "error": "cannot reach bridge (%s); Firefox may be closed" % e}, 3)
+    try:
+        return json.loads(buf.decode("utf-8"))
+    except ValueError:
+        if quiet:
+            return None
+        emit({"ok": False, "error": "bad reply from bridge"}, 1)
+
+
+def target_args(ns):
+    if ns.match is not None:
+        if ns.target is not None:
+            raise SystemExit("give either a tab id or --match, not both")
+        t = {"match": ns.match}
+    elif ns.target is not None:
+        try:
+            t = {"id": int(ns.target)}
+        except ValueError:
+            raise SystemExit("tab id must be an integer (use --match for text)")
+    else:
+        raise SystemExit("need a tab id or --match TEXT")
+    if getattr(ns, "all", False):
+        t["all"] = True
+    return t
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="firefox-ctl", description="Control Firefox tabs (prints JSON).")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("ping")
+    sp = sub.add_parser("list")
+    sp.add_argument("--match", help="only tabs whose URL or title contains TEXT (case-insensitive)")
+    sp = sub.add_parser("open")
+    sp.add_argument("url")
+    sp.add_argument("--background", "-b", action="store_true", help="don't switch to the new tab")
+    for name in ("close", "restore"):
+        sp = sub.add_parser(name)
+        sp.add_argument("target", nargs="?")
+        sp.add_argument("--match")
+        sp.add_argument("--all", action="store_true", help="act on every matching tab")
+    sp = sub.add_parser("closed", help="recently closed tabs/windows (newest first)")
+    sp.add_argument("--max", type=int, default=25, help="1-25 (Firefox's limit)")
+    sp.add_argument("--match", help="only entries whose URL or title contains TEXT")
+    sp = sub.add_parser("reopen", help="reopen a closed tab/window by sessionId from `closed`")
+    sp.add_argument("session_id")
+    sp = sub.add_parser("watch", help="timed window that closes tabs on listed sites")
+    g = sp.add_mutually_exclusive_group(required=True)
+    g.add_argument("--minutes", type=int, help="1-720; extends (never shortens) an active window")
+    g.add_argument("--status", action="store_true")
+    g.add_argument("--stop", action="store_true", help="shorten to 15 min after the start (never cancels)")
+    sp.add_argument("--match", action="append", default=[], help="extra site (repeatable); covers subdomains")
+    sp.add_argument("--sites-file", help="use this list instead of ~/.firefox-ctl/watch-sites.txt")
+    sim = sp.add_mutually_exclusive_group()
+    sim.add_argument("--similar", dest="similar", action="store_true", default=None,
+                     help="also close sites similar to the list (default; can't be turned off mid-window)")
+    sim.add_argument("--no-similar", dest="similar", action="store_false",
+                     help="exact list only (only for a NEW window)")
+    sp = sub.add_parser("request", help="ask for a change that needs Lumi's approval")
+    sp.add_argument("what", choices=["stop", "remove", "similar-off", "allow", "unallow"])
+    sp.add_argument("host", nargs="?")
+    sp = sub.add_parser("approve", help="apply a request signed by Lumi")
+    sp.add_argument("payload")
+    sp.add_argument("signature")
+    sp = sub.add_parser("classify", help="dry run: would the similar-site check close this? (never closes)")
+    sp.add_argument("target", help="URL or open tab id")
+    sp.add_argument("--title", default="", help="tab title to use with a URL")
+    sp.add_argument("--fresh", action="store_true", help="ignore the cached verdict for this site")
+    sp = sub.add_parser("message")
+    sp.add_argument("target", nargs="?", help="tab id (omit when using --match)")
+    sp.add_argument("text", nargs="?")
+    sp.add_argument("--match")
+    sp.add_argument("--all", action="store_true")
+    sp.add_argument("--focus", action="store_true", help="also switch to the tab")
+    sp.add_argument("--title", help="tab title for the message screen")
+    sp.add_argument("--stdin", action="store_true", help="read message text from stdin")
+    sp = sub.add_parser("level", help="show or set light, balanced, or thorough")
+    sp.add_argument("value", nargs="?", choices=["light", "balanced", "thorough"])
+    sp = sub.add_parser("setup", help="remember a detection level; does not download the bundled model")
+    sp.add_argument("--level", required=True, choices=["light", "balanced", "thorough"])
+    sp.add_argument("--model", help="Ollama model for Thorough; default is the first installed of gemma3:4b, llama3.2:3b, qwen2.5:1.5b")
+    sp.add_argument("--ollama-url", dest="ollama_url", help="Ollama base URL (default http://127.0.0.1:11434)")
+    sp.add_argument("--pull", action="store_true", help="print the ollama pull line for Thorough; does not run it")
+    sp = sub.add_parser("config", help="approval-mode is wait (default) or lumi")
+    sp.add_argument("key")
+    sp.add_argument("value", nargs="?")
+    sp = sub.add_parser("sites", help="list or add sites; removal waits 15 minutes")
+    sp.add_argument("action", nargs="?", default="list", choices=["list", "add", "remove"])
+    sp.add_argument("host", nargs="?")
+    sp = sub.add_parser("keywords", help="list or add keywords; removal waits 15 minutes")
+    sp.add_argument("action", nargs="?", default="list", choices=["list", "add", "remove"])
+    sp.add_argument("text", nargs="?")
+    sp = sub.add_parser("mcp", help="optional local MCP server (off until you run this)")
+    sp.add_argument("--http", action="store_true", help="also listen on 127.0.0.1 with a bearer token")
+    sp.add_argument("--port", type=int, default=0, help="HTTP port (0 picks a free one)")
+    sp = sub.add_parser("decisions-summary", help="read-only summary of the last week of Lumi decision logs")
+    sp.add_argument("--days", type=int, default=7, help="days of logs to read (default 7)")
+    return p
+
+
+def to_request(argv):
+    ns = build_parser().parse_args(argv)
+    if ns.cmd == "ping":
+        return "ping", {}, None
+    if ns.cmd == "list":
+        return "list", {}, ns.match
+    if ns.cmd == "closed":
+        return "closed", {"max": ns.max}, ns.match
+    if ns.cmd == "reopen":
+        return "reopen", {"sessionId": ns.session_id}, None
+    if ns.cmd == "watch":
+        if ns.status or ns.stop:
+            if ns.match or ns.sites_file or ns.similar is not None:
+                raise SystemExit("--match/--sites-file/--similar only go with --minutes")
+            return "watch", {"action": "status" if ns.status else "stop"}, None
+        if not 1 <= ns.minutes <= 720:
+            raise SystemExit("--minutes must be from 1 to 720")
+        if ns.sites_file:
+            try:
+                sites = read_sites(os.path.expanduser(ns.sites_file))
+            except OSError as e:
+                raise SystemExit("cannot read sites file: %s" % e)
+        else:
+            sites = read_sites(ensure_default_sites())
+        sites, exc = split_sites(sites)
+        pats = []
+        for p in sites + ns.match:
+            if p not in pats:
+                pats.append(p)
+        a = {"action": "start", "minutes": ns.minutes, "patterns": pats,
+             "similar": ns.similar is not False}
+        if exc:
+            a["exceptions"] = exc
+        return "watch", a, None
+    if ns.cmd == "request":
+        if ns.what in ("remove", "allow", "unallow") and not ns.host:
+            raise SystemExit("request %s needs a HOST" % ns.what)
+        if ns.what in ("stop", "similar-off") and ns.host:
+            raise SystemExit("request %s takes no HOST" % ns.what)
+        return "approval", {"action": "request", "what": ns.what, "arg": ns.host or ""}, None
+    if ns.cmd == "approve":
+        return "approval", {"action": "apply", "payload": ns.payload, "signature": ns.signature}, None
+    if ns.cmd == "level":
+        return "level", {"value": ns.value}, None
+    if ns.cmd == "setup":
+        return "setup", {"level": ns.level, "pull": bool(ns.pull), "model": ns.model,
+                         "ollama_url": ns.ollama_url}, None
+    if ns.cmd == "config":
+        return "config", {"key": ns.key, "value": ns.value}, None
+    if ns.cmd == "sites":
+        return "sites", {"action": ns.action or "list", "host": ns.host}, None
+    if ns.cmd == "keywords":
+        return "keywords", {"action": ns.action or "list", "text": ns.text}, None
+    if ns.cmd == "mcp":
+        return "mcp", {"http": bool(ns.http), "port": ns.port}, None
+    if ns.cmd == "decisions-summary":
+        return "decisions-summary", {"days": int(ns.days or 7)}, None
+    if ns.cmd == "classify":
+        try:
+            return "classify", {"id": int(ns.target)}, None
+        except ValueError:
+            return "classify-url", {"url": ns.target, "title": ns.title, "fresh": ns.fresh}, None
+    if ns.cmd == "open":
+        return "open", {"url": ns.url, "background": ns.background}, None
+    if ns.cmd in ("close", "restore"):
+        return ns.cmd, target_args(ns), None
+    # message: with --match, the single positional is the text
+    if ns.match is not None and ns.text is None and ns.target is not None and not ns.stdin:
+        ns.text, ns.target = ns.target, None
+    if ns.stdin:
+        if ns.text is not None:
+            raise SystemExit("--stdin given but text also supplied")
+        ns.text = sys.stdin.read()
+    a = target_args(ns)
+    if ns.text is not None:  # omitted -> the extension's gentle default message
+        a["text"] = ns.text
+    if ns.focus:
+        a["focus"] = True
+    if ns.title:
+        a["title"] = ns.title
+    return "message", a, None
+
+
+def watch_patterns():
+    try:
+        return split_sites(read_sites(ensure_default_sites()))[0]
+    except OSError:
+        return []
+
+
+def _read_json(path, default):
+    try:
+        with open(path) as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else default
+    except (OSError, ValueError):
+        return default
+
+
+def _write_private(path, obj):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(obj, f, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _similar_path():
+    return os.path.join(state_dir(), "similar.json")
+
+
+def do_level(a):
+    cfg = _read_json(_similar_path(), {})
+    if not a.get("value"):
+        bridged = call("focus", {"action": "status"}, timeout=8, quiet=True)
+        level = ((bridged or {}).get("result") or {}).get("level") or cfg.get("level") or "balanced"
+        return {"ok": True, "result": {"level": level}}, 0
+    cfg["level"] = a["value"]
+    _write_private(_similar_path(), cfg)
+    bridged = call("focus", {"action": "level", "level": a["value"]}, timeout=10, quiet=True)
+    if bridged:
+        return bridged, 0 if bridged.get("ok") else 1
+    return {"ok": True, "result": {"level": a["value"], "saved": "file"}}, 0
+
+
+def do_setup(a):
+    """Install nothing for Light or Balanced. The small model is already in the extension."""
+    cfg = _read_json(_similar_path(), {})
+    cfg["level"] = a["level"]
+    if a.get("model"):
+        cfg["model"] = a["model"]
+    if a.get("ollama_url"):
+        cfg["ollama_url"] = a["ollama_url"]
+    _write_private(_similar_path(), cfg)
+    call("focus", {"action": "level", "level": a["level"]}, timeout=10, quiet=True)
+    if a["level"] == "thorough":
+        note = "Thorough uses Ollama during a watch. Suggested model: gemma3:4b (any installed model is fine)."
+        if a.get("pull"):
+            note += " This setup does not download it. When you are ready: ollama pull gemma3:4b"
+        else:
+            note += " If it is missing, watches stay on Balanced. Install with: ollama pull gemma3:4b"
+    else:
+        note = "Light and Balanced run inside the extension. No download."
+    return {"ok": True, "result": {"level": a["level"], "note": note}}, 0
+
+
+def do_config(a):
+    if a.get("key") != "approval-mode":
+        return {"ok": False, "error": "unknown setting"}, 2
+    cfg = _read_json(_similar_path(), {})
+    value = a.get("value")
+    if not value:
+        return {"ok": True, "result": {"approvalMode": cfg.get("approvalMode") or "wait"}}, 0
+    if value not in ("wait", "lumi"):
+        return {"ok": False, "error": "approval-mode is wait or lumi"}, 2
+    cfg["approvalMode"] = value
+    _write_private(_similar_path(), cfg)
+    bridged = call("focus", {"action": "approval-mode", "mode": a["value"]}, timeout=10, quiet=True)
+    if bridged:
+        return bridged, 0 if bridged.get("ok") else 1
+    return {"ok": True, "result": {"approvalMode": a["value"]}}, 0
+
+
+def do_sites(a):
+    path = ensure_default_sites()
+    lines = read_sites(path)
+    sites, exc = split_sites(lines)
+    action = a.get("action") or "list"
+    if action == "list":
+        return {"ok": True, "result": {"sites": sites, "exceptions": exc}}, 0
+    host = (a.get("host") or "").strip()
+    if not host:
+        return {"ok": False, "error": "need a site"}, 2
+    if action == "add":
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "host"))
+        import scoring
+        if scoring.allow_reason("https://" + host + "/"):
+            return {"ok": False, "error": "This one stays open. It's on the calm list."}, 1
+        if host not in sites:
+            sites.append(host)
+        with open(path, "w") as f:
+            f.write("\n".join(sites + ["!" + e for e in exc]) + "\n")
+        call("focus", {"action": "add-site", "host": host}, timeout=10, quiet=True)
+        return {"ok": True, "result": {"sites": sites}}, 0
+    return {"ok": False, "error": "removing a site waits 15 minutes and has to go through Firefox"}, 1
+
+
+def do_keywords(a):
+    path = os.path.join(state_dir(), "keywords.txt")
+    os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+    words = []
+    if os.path.exists(path):
+        with open(path) as f:
+            words = [l.strip() for l in f if l.strip() and not l.strip().startswith("#")]
+    action = a.get("action") or "list"
+    if action == "list":
+        return {"ok": True, "result": {"keywords": words}}, 0
+    text = (a.get("text") or "").strip()
+    if not text:
+        return {"ok": False, "error": "need a keyword"}, 2
+    if action == "remove":
+        return {"ok": False, "error": "removing a keyword waits 15 minutes and has to go through Firefox"}, 1
+    if text not in words:
+        words.append(text[:80])
+    with open(path, "w") as f:
+        f.write("\n".join(words) + "\n")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "host"))
+    import scoring
+    prof_path = os.path.join(state_dir(), "distraction-profile.json")
+    profile = scoring.empty_profile()
+    if os.path.exists(prof_path):
+        try:
+            with open(prof_path) as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                profile = loaded
+        except ValueError:
+            profile = scoring.empty_profile()
+    profile = scoring.fold(profile, polarity="distract", text=text[:80], weight=1)
+    _write_private(prof_path, profile)
+    call("focus", {"action": "keyword", "text": text[:80]}, timeout=10, quiet=True)
+    return {"ok": True, "result": {"keywords": words}}, 0
+
+
+def classify_url(a):
+    """Prefer the extension when Firefox is open so the score matches the watch. Offline, use the word check."""
+    bridged = call("classify-url", a, timeout=80, quiet=True)
+    if bridged and bridged.get("ok"):
+        bridged["result"]["dryRun"] = True
+        return bridged, 0
+    # Offline word check. Uses the active watch's list when the bridge is up.
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "host"))
+    import similar
+    pats, ends = watch_patterns(), None
+    st = call("watch", {"action": "status"}, timeout=10, quiet=True)
+    r = (st or {}).get("result") or {}
+    if r.get("active"):
+        pats, ends = r.get("patterns") or pats, (r.get("endsAtMs") if r.get("similar") else None)
+    url = a["url"] if "://" in a["url"] else "https://" + a["url"]
+    c = similar.Classifier()
+    r = c.classify(url, a["title"], pats, ends_at_ms=ends, use_cache=not a["fresh"])
+    if r.get("decision") == "uncertain":
+        r["note"] = "unsure from title+address; in Firefox a page-text second pass runs (if permitted), else it is left open"
+    r["dryRun"] = True
+    return {"ok": True, "result": r}, 0
+
+
+def do_decisions_summary(a):
+    """Read-only. Does not need Firefox. Never writes logs or settings."""
+    host_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "host")
+    if host_dir not in sys.path:
+        sys.path.insert(0, host_dir)
+    import summarize_decisions
+    days = max(1, min(int((a or {}).get("days") or 7), 31))
+    summary = summarize_decisions.summarize(days=days)
+    return summary, 0
+
+
+def main(argv=None):
+    try:
+        cmd, args, list_filter = to_request(sys.argv[1:] if argv is None else argv)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            emit({"ok": False, "error": e.code}, 2)
+        emit({"ok": False, "error": "usage error (see firefox-ctl --help)"}, 2) if e.code else sys.exit(0)
+    if cmd == "decisions-summary":
+        emit(*do_decisions_summary(args))
+    if cmd == "classify-url":
+        emit(*classify_url(args))
+    if cmd == "level":
+        emit(*do_level(args))
+    if cmd == "setup":
+        emit(*do_setup(args))
+    if cmd == "config":
+        emit(*do_config(args))
+    if cmd == "sites":
+        emit(*do_sites(args))
+    if cmd == "keywords":
+        emit(*do_keywords(args))
+    if cmd == "mcp":
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "host"))
+        import mcp_server
+        raise SystemExit(mcp_server.serve(args))
+    if cmd == "classify":
+        args["patterns"] = watch_patterns()
+    reply = call(cmd, args, timeout=80 if cmd == "classify" else 25)
+    if list_filter and reply.get("ok"):
+        n = list_filter.lower()
+        key = "tabs" if cmd == "list" else "closed"
+
+        def hit(t):
+            texts = [t.get("url", ""), t.get("title", "")]
+            texts += [x.get("url", "") for x in t.get("tabs", [])] + [x.get("title", "") for x in t.get("tabs", [])]
+            return any(n in s.lower() for s in texts)
+        reply["result"][key] = [t for t in reply["result"][key] if hit(t)]
+    if cmd == "watch" and reply.get("ok") and reply["result"].get("endsAtMs"):
+        import time
+        reply["result"]["endsAtLocal"] = time.strftime("%Y-%m-%d %H:%M:%S %Z",
+                                                        time.localtime(reply["result"]["endsAtMs"] / 1000))
+    emit(reply, 0 if reply.get("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()

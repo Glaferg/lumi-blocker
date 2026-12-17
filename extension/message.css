@@ -1,0 +1,96 @@
+/* Calm message screen: soft slate, warm cream text, sage accent, gentle fade. */
+:root {
+  --bg: #1E222A;      /* soft slate, never pure black */
+  --text: #E5E9F0;    /* warm cream */
+  --accent: #A3BE8C;  /* sage */
+}
+.tone-blue { --accent: #6A8CAF; }  /* soft blue, check-in strike interrupt */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+}
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  box-sizing: border-box;
+  max-width: 32ch;
+  padding: 3em 2em;
+  font-size: clamp(22px, 2.6vw, 36px);
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  opacity: 0;
+}
+main::after {           /* small sage accent line under the text */
+  content: "";
+  display: block;
+  width: 2.5em;
+  height: 2px;
+  margin: 1.2em auto 0;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+main.shown {
+  animation: fade-in 1.5s ease-out forwards;
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#outlier {
+  max-width: 32ch;
+  margin: 0 1.5em 2em;
+  text-align: center;
+  font-weight: 300;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--text);
+  opacity: 0;
+}
+#outlier.shown {
+  animation: fade-in 1.5s ease-out forwards;
+}
+#lumi-face { margin-bottom: 0.4em; }
+#lumi-face svg { display: block; }
+#outlier p {
+  margin: 0 0 0.8em;
+  color: var(--text);
+}
+#outlier button {
+  display: block;
+  margin: 0.7em auto 0;
+  padding: 0.15em 0.2em;
+  font: inherit;
+  font-size: 18px;
+  color: var(--accent);
+  background: var(--bg);
+  cursor: pointer;
+}
+#outlier .where {
+  display: block;
+  margin-top: 0.2em;
+  color: var(--text);
+}
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes fade-only {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  main.shown, #outlier.shown { animation: fade-only 1.5s ease-in-out forwards; }
+}

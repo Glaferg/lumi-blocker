@@ -1,0 +1,9 @@
+Lumi Focus
+
+Closes distracting tabs during a watch you set, including sites similar to your list, and can show a calm message. Code written with thanks to Grok Bot.
+
+Choose a length from the toolbar: 5, 10, 15, or 30 minutes, an hour, or a time you type. A running watch can only get longer. When it is going well, the icon changes. If you get pulled away, "I'm distracted" adds that site, and "Help me focus" starts a session.
+
+Light uses a word check. Balanced, the usual choice, uses a small model that ships inside the add-on. Nothing is downloaded. A stronger check can use a model you already installed, and drops back if that model is not there.
+
+Your distraction profile stays on this computer. It keeps word weights, not the pages themselves, and you can reset it in settings.

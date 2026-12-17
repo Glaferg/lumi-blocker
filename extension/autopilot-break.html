@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en" style="background:#1E222A">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break time</title>
+<link rel="icon" href="icons/lumi-paused.svg">
+<link rel="stylesheet" href="lumi-buttons.css">
+<link rel="stylesheet" href="autopilot-break.css">
+</head>
+<body>
+<main id="main">
+  <img class="lumi" src="icons/lumi-paused.svg" width="96" height="96" alt="">
+  <h1 id="title">Time for a short break</h1>
+  <p id="clock" class="clock" hidden></p>
+  <p id="line"></p>
+  <p id="beat-call" class="beat-call" hidden><span id="beat-word" class="beat-word"></span><span id="beat-combo" class="beat-combo"></span></p>
+  <p id="gamer-line" class="gamer-line" hidden></p>
+  <div class="actions stack">
+    <button type="button" id="take" class="lumi-fill">Start a break</button>
+    <button type="button" id="skip" class="lumi-outline">Keep going</button>
+    <button type="button" id="back" class="lumi-outline" hidden>I'm back</button>
+    <button type="button" id="ok" class="lumi-outline" hidden>OK</button>
+  </div>
+</main>
+<script src="autopilot-logic.js"></script>
+<script src="moods-logic.js"></script>
+<script src="autopilot-copy.js"></script>
+<script src="autopilot-break.js"></script>
+</body>
+</html>

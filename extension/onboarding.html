@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting to know you</title>
+<link rel="stylesheet" href="lumi-buttons.css">
+<link rel="stylesheet" href="install.css">
+<link rel="stylesheet" href="onboarding.css">
+</head>
+<body class="flow">
+<div id="stage" tabindex="-1">
+  <div id="lumi" aria-hidden="true"><img id="lumi-img" src="icons/lumi-active.svg" alt="" width="128" height="128"></div>
+  <section id="copy" aria-live="polite">
+    <h1 id="heading"></h1>
+    <p id="sub" class="sub" hidden></p>
+    <div id="body"></div>
+    <p id="reply" class="reply" hidden></p>
+  </section>
+  <div id="actions"></div>
+  <p id="hint" class="hint"></p>
+  <div id="dots" aria-hidden="true"></div>
+  <nav id="links"></nav>
+</div>
+<script src="watch-logic.js"></script>
+<script src="starter-deck.js"></script>
+<script src="onboarding-logic.js"></script>
+<script src="onboarding.js"></script>
+</body>
+</html>

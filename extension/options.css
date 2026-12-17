@@ -1,0 +1,122 @@
+:root {
+  --bg: #1E222A;
+  --text: #E5E9F0;
+  --sage: #A3BE8C;
+  --blue: #6A8CAF;
+}
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+}
+main { max-width: 40rem; margin: 0 auto; padding: 32px 20px 64px; }
+h1, h2, h3 { font-weight: 400; }
+h3 { font-size: 1rem; margin-bottom: 0.4rem; }
+form, .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 1.4em 0 0.4em;
+}
+.heading-row h2 { margin: 0; }
+.pills { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.pause-extra { margin: 0 0 14px 1.6rem; }
+input, select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+select { min-width: 10rem; }
+input[type="text"],
+input[type="number"] {
+  width: 6rem;
+}
+input:disabled { opacity: 0.45; }
+button {
+  font: inherit;
+  color: var(--bg);
+  background: var(--sage);
+  border: 1px solid var(--sage);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button.quiet { color: var(--text); background: transparent; border-color: var(--blue); }
+button.just-saved {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--sage);
+}
+details { margin: 12px 0; }
+details summary { cursor: pointer; }
+.install-row { margin: 0.6rem 0 1rem; }
+button.round {
+  width: 9.5rem;
+  height: 9.5rem;
+  padding: 1rem;
+  border-radius: 50%;
+  line-height: 1.25;
+  white-space: normal;
+}
+button.round.ready {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--blue);
+  cursor: default;
+}
+.clock { font-size: 1.4rem; letter-spacing: 0.02em; }
+.check { display: flex; gap: 8px; align-items: center; }
+fieldset { border: 1px solid var(--blue); border-radius: 8px; margin: 0 0 8px; padding: 8px 14px; }
+fieldset label { display: block; margin: 6px 0; }
+.gemma-light {
+  width: 8px;
+  height: 8px;
+  margin: 0 0 1px 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
+.gemma-light:not([hidden]) { display: inline-block; }
+.gemma-light.off { background: rgb(196, 92, 92); }
+#opinion-list, #allowed-list { padding-left: 1.2rem; }
+#opinion-list button, #allowed-list button { margin-left: 8px; }
+#cal-preview {
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  padding: 4px 16px 8px;
+  margin: 12px 0 4px;
+}
+.hint, .lead { opacity: 0.85; }
+a { color: var(--blue); }
+@media (max-width: 600px) {
+  main { padding: 20px 14px 48px; }
+}
+
+/* 2.1.0: Mindful pauses each fold like Lumi's Opinion (Show / Hide pill). */
+.pause { margin: 4px 0; }
+.pause-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pause-head .fold { flex: none; padding: 5px 14px; font-size: 0.9rem; }
+.pause-body { margin: 2px 0 12px 1.6rem; }
+.pause-body[hidden] { display: none; }
+.retake-row { margin: 1rem 0 1.2rem; }
+.profile-pills { margin: 0 0 0 auto; }
+.profile-pills button { font-size: 0.9rem; padding: 6px 14px; }
+#checkin { flex-direction: column; align-items: flex-start; gap: 0; }
+#checkin-more .row { margin: 0.4em 0; }
+/* Delete all: a soft red, hollow, at the very bottom. */
+.danger-zone { margin-top: 2.4rem; padding-top: 1rem; border-top: 1px solid rgba(106, 140, 175, 0.35); }
+button.danger { color: #D08770; background: transparent; border: 1px solid #D08770; }
+button.danger:hover { background: rgba(208, 135, 112, 0.14); }
+button.danger.solid { color: var(--bg); background: #D08770; }
+.danger-confirm { border: 1px solid #D08770; border-radius: 12px; padding: 4px 16px 10px; margin: 10px 0; }
+
+/* Moods and breaks: hidden rows stay hidden even when the row style sets display. */
+#sec-moods [hidden] { display: none !important; }
+
+#rhythm-suggest { opacity: 0.6; }

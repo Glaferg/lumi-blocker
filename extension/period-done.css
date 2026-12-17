@@ -1,0 +1,51 @@
+:root { --bg: #1E222A; --text: #E5E9F0; --sage: #A3BE8C; --blue: #6A8CAF;
+  /* Gamer's livelier accents, kept soft */
+  --v-pink: #E68FC0; --v-purple: #B48EAD; --v-blue: #81A1C1; --orange: #D08770; --red: #BF616A; --green: #A3BE8C; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+body { display: flex; align-items: center; justify-content: center; min-height: 100vh;
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif; font-weight: 300; }
+main { width: min(30rem, 92vw); padding: 2.5rem 1rem; text-align: center; }
+.screen { animation: fade-in 900ms ease both; }
+.group { opacity: 0; transform: translateY(8px); transition: opacity 500ms ease, transform 500ms ease; }
+.group.shown { opacity: 1; transform: none; }
+.group:not(.shown) { pointer-events: none; }
+h1 { margin: 0 0 1.4rem; color: var(--sage); font-weight: 300; font-size: clamp(28px, 4vw, 40px); }
+h1.done { font-weight: 800; font-size: clamp(34px, 6vw, 56px); letter-spacing: 0.02em;
+  background: linear-gradient(90deg, var(--v-pink), var(--v-purple), var(--v-blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.freq { margin: 0 auto 1.2rem; border-collapse: collapse; font-size: 1.15rem; }
+.freq td { text-align: right; padding: 0.15rem 1rem 0.15rem 0; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 3ch; }
+.freq th { text-align: left; font-weight: 500; }
+.freq .perfect { color: var(--v-pink); } .freq .streak { color: var(--v-purple); } .freq .good { color: var(--green); }
+.freq .ok { color: var(--v-blue); } .freq .boo { color: var(--red); }
+.result { margin: 0.4rem 0 0; opacity: 0.8; letter-spacing: 0.2em; text-transform: uppercase; font-size: 0.85rem; }
+.grade { font-size: clamp(72px, 14vw, 128px); font-weight: 900; line-height: 1.05; margin: 0.1rem 0 0.4rem; }
+.grade.g-Splus { background: repeating-linear-gradient(135deg, var(--v-pink) 0 14px, var(--v-purple) 14px 28px, var(--v-blue) 28px 42px);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 2px var(--text); }
+.grade.g-S { color: var(--v-pink); } .grade.g-A { color: var(--green); } .grade.g-B, .grade.g-C { color: var(--v-blue); }
+.grade.g-D { color: var(--orange); } .grade.g-F { color: var(--red); }
+.encourage { margin: 0 auto 0.4rem; max-width: 26rem; line-height: 1.45; }
+.grade.g-A ~ .encourage { font-style: italic; font-size: 0.9rem; opacity: 0.85; }
+.best { opacity: 0.7; font-size: 0.9rem; margin: 0 0 1.2rem; }
+.bonus { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.9rem; border-radius: 12px; margin-bottom: 1.2rem; font-weight: 600; }
+.fp-box { padding: 0.25rem 0.6rem; border-radius: 8px; border: 2px solid var(--green); color: var(--green); }
+.bonus.all { border: 2px solid var(--v-blue); color: var(--v-pink); }
+.bonus.all .fp-box { border-color: var(--v-pink); color: var(--v-pink); font-weight: 800; }
+.extra-box { padding: 0.2rem 0.5rem; border-radius: 8px; border: 2px solid var(--v-purple); color: var(--v-purple); font-size: 0.9rem; }
+.total { font-size: 1.4rem; font-weight: 700; color: var(--v-pink); margin: 0 0 1rem; }
+.hint { font-size: 0.8rem; opacity: 0.6; margin-top: 0.8rem; }
+.calm .lumi { display: block; margin: 0 auto 1rem; }
+.stats { list-style: none; padding: 0; margin: 0 0 1.6rem; line-height: 2; font-size: 1.1rem; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .screen { animation: none; } .group { transition: none; } }
+.best.won { opacity: 1; font-weight: 800; letter-spacing: 0.04em; color: #E68FC0; }
+.paper-hint { font-size: 0.9rem; color: #A3BE8C; margin: -0.6rem 0 1rem; }
+.rate { margin: 0 0 1rem; }
+.rate[hidden] { display: none; }
+.rate-q { margin: 0 0 0.4rem; color: #E5E9F0; }
+.rate-row { display: flex; gap: 0.5rem; justify-content: center; }
+.rate-row button { width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 1.5px solid #A3BE8C; background: transparent; color: #E5E9F0; font-size: 1rem; cursor: pointer; }
+.rate-row { gap: 8px; }
+.rate-row button { min-width: 2.6rem; padding: 6px 12px; }
+.rate-row button.picked { background: #A3BE8C; border-color: #A3BE8C; color: #1E222A; font-weight: 700; }
+.rate-ends { display: flex; justify-content: space-between; max-width: 15rem; margin: 0.25rem auto 0; font-size: 0.75rem; opacity: 0.7; }
+.rate-thanks { font-size: 0.85rem; color: #A3BE8C; margin: 0.3rem 0 0; }

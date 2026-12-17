@@ -1,0 +1,26 @@
+:root { --bg: #1E222A; --text: #E5E9F0; --sage: #A3BE8C; --blue: #6A8CAF; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+body {
+  display: flex; align-items: center; justify-content: center; min-height: 100vh;
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif; font-weight: 300;
+}
+main { max-width: 34ch; padding: 3rem 1.5rem; text-align: center; animation: fade-in 1500ms ease both; }
+.lumi { display: block; margin: 0 auto 1.2rem; }
+h1 { margin: 0 0 1.2rem; color: var(--sage); font-weight: 300; font-size: clamp(28px, 4vw, 40px); }
+p { line-height: 1.5; margin: 0 0 1.6rem; }
+.clock { font-size: clamp(44px, 8vw, 72px); color: var(--text); letter-spacing: 0.04em; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+.actions.stack { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; }
+main.swap { animation: fade-in 900ms ease both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { main, main.swap { animation: none; } }
+.gamer-line { color: #B48EAD; font-weight: 700; letter-spacing: 0.02em; margin-top: -0.6rem; }
+.gamer-line.perfect { color: #E68FC0; font-size: 1.3rem; }
+/* Gamer: the stretch's judgment, DDR-style. Judgment and combo only. */
+.beat-call { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; margin: -0.2rem 0 1.4rem; }
+.beat-call[hidden] { display: none; }
+.beat-word { font-size: 2.4rem; font-weight: 900; font-style: italic; letter-spacing: 0.06em; line-height: 1; }
+.beat-combo { font-size: 0.95rem; font-weight: 800; letter-spacing: 0.08em; color: #E5E9F0; opacity: 0.85; }
+.beat-call.j-perfect .beat-word { background: linear-gradient(90deg, #E68FC0, #B48EAD, #81A1C1); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.beat-call.j-good .beat-word { color: #A3BE8C; }
+.beat-call.j-ok .beat-word { color: #81A1C1; }
+.beat-call.j-boo .beat-word { color: #BF616A; }

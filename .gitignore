@@ -1,0 +1,8 @@
+uploads/
+node_modules/
+firefox-ctl.xpi
+__pycache__/
+*.pyc
+extension/.amo-upload-uuid
+.DS_Store
+web-ext-artifacts/

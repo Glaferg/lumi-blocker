@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en" style="background:#1E222A">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Period done</title>
+<link rel="icon" href="icons/happy-32.png">
+<link rel="stylesheet" href="lumi-buttons.css">
+<link rel="stylesheet" href="period-done.css">
+</head>
+<body>
+<main id="main">
+  <section id="gamer" class="screen" hidden>
+    <h1 class="done">Period DONE!!!</h1>
+    <div class="group" data-step="1">
+      <table class="freq" aria-label="Frequency">
+        <tr class="perfect"><td id="n-perfect">0</td><th>perfect</th></tr>
+        <tr class="streak"><td id="n-streak">0</td><th>streak</th></tr>
+        <tr class="good"><td id="n-good">0</td><th>Good</th></tr>
+        <tr class="ok"><td id="n-ok">0</td><th>OK</th></tr>
+        <tr class="boo"><td id="n-boo">0</td><th>Boo</th></tr>
+      </table>
+    </div>
+    <div class="group" data-step="2">
+      <p class="result">Result</p>
+      <div id="grade" class="grade">A</div>
+      <p id="encourage" class="encourage"></p>
+      <p id="best" class="best"></p>
+      <p id="paper-hint" class="paper-hint" hidden></p>
+    </div>
+    <div class="group" data-step="3" id="bonus-group">
+      <div id="bonus" class="bonus"><span id="bonus-text"></span> <b id="bonus-fp" class="fp-box"></b><b id="bonus-extra" class="extra-box" hidden></b></div>
+    </div>
+    <div class="group" data-step="4">
+      <p id="total" class="total"></p>
+      <button type="button" class="lumi-fill next">Continue</button>
+      <p class="hint">Click or press Space to skip ahead</p>
+    </div>
+  </section>
+  <section id="stats" class="screen calm" hidden>
+    <img class="lumi" src="icons/lumi-happy.svg" width="80" height="80" alt="">
+    <h1>Here's how it went</h1>
+    <ul class="stats">
+      <li id="s-focus"></li>
+      <li id="s-breaks"></li>
+      <li id="s-caught"></li>
+    </ul>
+    <button type="button" class="lumi-fill next">Done</button>
+  </section>
+    <div id="rate" class="rate" hidden>
+      <p class="rate-q">How focused did that feel?</p>
+      <div class="rate-row pills" role="group" aria-label="How focused did that feel?"><button type="button" class="lumi-outline" data-rate="1" aria-pressed="false">1</button><button type="button" class="lumi-outline" data-rate="2" aria-pressed="false">2</button><button type="button" class="lumi-outline" data-rate="3" aria-pressed="false">3</button><button type="button" class="lumi-outline" data-rate="4" aria-pressed="false">4</button><button type="button" class="lumi-outline" data-rate="5" aria-pressed="false">5</button></div>
+      <p class="rate-ends"><span>Not really</span><span>Very focused</span></p>
+      <p id="rate-thanks" class="rate-thanks" hidden>Thanks! Saved with this session.</p>
+    </div>
+</main>
+<script src="autopilot-logic.js"></script>
+<script src="moods-logic.js"></script>
+<script src="period-done.js"></script>
+</body>
+</html>

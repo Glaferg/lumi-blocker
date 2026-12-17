@@ -1,0 +1,22 @@
+:root {
+  --bg: #1E222A;
+  --text: #E5E9F0;
+  --sage: #A3BE8C;
+  --blue: #6A8CAF;
+}
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+body {
+  display: flex; align-items: center; justify-content: center;
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+}
+main { max-width: 28rem; padding: 3rem 1.5rem; text-align: center; }
+h1 { margin: 0 0 0.6rem; color: var(--blue); font-weight: 500; font-size: clamp(28px, 4vw, 40px); }
+p { margin: 0 0 1.4rem; font-size: 1.15rem; line-height: 1.5; }
+.actions { display: flex; gap: 0.7rem; justify-content: center; }
+button {
+  font: inherit; font-size: 1rem; border-radius: 999px; padding: 0.55rem 1.2rem;
+  cursor: pointer; border: 1px solid transparent;
+}
+button.yes { background: var(--sage); color: var(--bg); }
+button.no { background: var(--blue); color: var(--text); }

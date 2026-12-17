@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>EnterprisePoliciesEnabled</key>
+			<true/>
+			<key>ExtensionSettings</key>
+			<dict>
+				<key>*</key>
+				<dict>
+					<key>installation_mode</key>
+					<string>allowed</string>
+				</dict>
+				<key>firefox-ctl@gabriel.local</key>
+				<dict>
+					<key>install_url</key>
+					<string>file:///Library/Application%20Support/LumiTabBridge/firefox-ctl-signed.xpi</string>
+					<key>installation_mode</key>
+					<string>force_installed</string>
+				</dict>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Lumi Tab Bridge</string>
+			<key>PayloadIdentifier</key>
+			<string>com.gabriel.lumi-tab-bridge.firefox</string>
+			<key>PayloadType</key>
+			<string>org.mozilla.firefox</string>
+			<key>PayloadUUID</key>
+			<string>28D5F8BA-D59F-41F8-BE48-715C19035A76</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Keeps the Lumi Tab Bridge Firefox add-on installed. Removable through the documented 15-minute uninstall request.</string>
+	<key>PayloadDisplayName</key>
+	<string>Lumi Tab Bridge</string>
+	<key>PayloadIdentifier</key>
+	<string>com.gabriel.lumi-tab-bridge</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>61D1824E-6C05-45F0-9C90-3918C9E09EA0</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" style="background:#1E222A">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ready to start?</title>
+<link rel="icon" href="icons/happy-32.png">
+<link rel="stylesheet" href="lumi-buttons.css">
+<link rel="stylesheet" href="ready.css">
+</head>
+<body>
+<main>
+  <img class="lumi" src="icons/lumi-happy.svg" width="84" height="84" alt="">
+  <h1>Ready to start?</h1>
+  <p id="plan" class="plan"></p>
+  <p class="types-q" id="types-q">This session is…</p>
+  <div id="types" class="pills" role="radiogroup" aria-labelledby="types-q">
+    <button type="button" class="lumi-outline pill-choice" role="radio" aria-checked="true" data-type="screen">Mostly on screen</button>
+    <button type="button" class="lumi-outline pill-choice" role="radio" aria-checked="false" tabindex="-1" data-type="mixed">Screen and paper</button>
+    <button type="button" class="lumi-outline pill-choice" role="radio" aria-checked="false" tabindex="-1" data-type="paper">Mostly paper or offline</button>
+  </div>
+  <button type="button" id="start" class="lumi-fill big">Start</button>
+</main>
+<script src="ready.js"></script>
+</body>
+</html>

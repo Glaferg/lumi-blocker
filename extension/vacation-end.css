@@ -1,0 +1,45 @@
+:root { --bg: #1E222A; --text: #E5E9F0; --sage: #A3BE8C; --blue: #6A8CAF; --vac-text: #F3EEFF; }
+/* 1.9.2.0: body fills the viewport (100vh, not a % of an auto-height html),
+   so main centers in exactly the same box as the fixed .vac-scene and the
+   text does not jump when the overlay fades away. */
+html { margin: 0; height: 100%; background: var(--bg); }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+  font-family: -apple-system, "SF Pro Text", Inter, system-ui, "Helvetica Neue", sans-serif;
+  font-weight: 300;
+}
+/* Settled slate page sits underneath. The vacation scene is a composited
+   overlay that crossfades out with a single opacity transition — no color
+   interpolation, which was muddy and forced a paint every frame. */
+main, .vac-inner { max-width: 36rem; padding: 3rem 1.5rem; text-align: center; width: 100%; box-sizing: border-box; }
+h1 { text-wrap: balance; margin: 0 0 0.6rem; color: var(--blue); font-weight: 500; font-size: clamp(24px, 3.4vw, 34px); }
+p { margin: 0 0 1.6rem; font-size: 1.1rem; line-height: 1.5; color: var(--sage); }
+.vac-scene {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #36216A 0%, #261947 55%, #1E1438 100%);
+  color: var(--vac-text);
+  opacity: 1;
+  transform: translateZ(0);
+  will-change: opacity;
+  transition: opacity 3500ms ease-in-out;
+}
+.vac-scene h1, .vac-scene p { color: var(--vac-text); }
+body.settled .vac-scene { opacity: 0; }
+.actions {
+  display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
+  opacity: 0; animation: fade-in 1600ms ease-in-out 3500ms forwards;
+}
+.vac-scene .actions { animation: none; opacity: 0; visibility: hidden; }
+button {
+  font: inherit; font-size: 0.9rem; border-radius: 999px; padding: 0.4rem 0.95rem;
+  cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--blue);
+  transition: background-color 300ms ease, color 300ms ease, border-color 300ms ease;
+}
+button.done { background: #4C525C; border-color: #4C525C; color: #AEB4BE; cursor: default; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .vac-scene { opacity: 0; transition: none; will-change: auto; }
+  .actions { animation: none; opacity: 1; }
+}

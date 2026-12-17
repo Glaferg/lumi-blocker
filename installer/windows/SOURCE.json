@@ -1,0 +1,9 @@
+{
+  "repo": "https://github.com/Glaferg/lumi-blocker-windows-installer",
+  "branch": "cursor/refine-windows-installer-6a2a",
+  "pr": 1,
+  "commit": "7d33c2f4fd496d708d79b35456066ea4edb6c8f4",
+  "entry": "Install Lumi.cmd",
+  "download": "Install Lumi.zip",
+  "helper": true
+}

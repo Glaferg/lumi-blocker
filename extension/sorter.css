@@ -1,0 +1,70 @@
+/* Card-sorting and entry extras. Color, type, Lumi, and text buttons come from install.css. */
+:root { --rose: #C98C8C; }
+#stage { outline: none; text-align: center; }
+body.entry #app {
+  position: fixed;
+  top: calc(12vh + 156px);
+  left: 0;
+  right: 0;
+  bottom: 12rem;
+  overflow-y: auto;
+  padding: 0 1.6rem;
+  text-align: center;
+}
+body.sorting #app { max-width: 720px; margin: 0 auto; padding: 6vh 24px 48px; }
+body.sorting #lumi { display: none !important; }
+.sr { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+h2 { font-size: 22px; font-weight: 300; margin: 22px 0 8px; }
+p { margin: 8px 0; }
+.line { font-size: 19px; line-height: 1.5; margin: 10px 0; opacity: 0; animation: soft 0.6s ease forwards; }
+.mute, .sub { color: var(--grey); }
+.sub { font-size: 16px; }
+.fade { opacity: 0; animation: soft 0.6s ease forwards; }
+.btn { font: inherit; font-size: 1rem; font-weight: 400; color: var(--bg); background: var(--blue); border: 1px solid var(--blue); border-radius: 999px; cursor: pointer; padding: 0.55rem 1.4rem; }
+.btn:hover { filter: brightness(1.08); }
+.btn.quiet { color: var(--text); background: transparent; border-color: var(--blue); }
+.btn.quiet:hover { background: rgba(106, 140, 175, 0.16); filter: none; }
+.btn.sage { color: var(--bg); background: var(--sage); border-color: var(--sage); }
+.btn[disabled] { opacity: 0.45; cursor: default; filter: none; }
+.row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+.link { font: inherit; font-size: 1rem; font-weight: 400; color: var(--text); background: transparent; border: 1px solid var(--blue); border-radius: 999px; cursor: pointer; padding: 0.55rem 1.4rem; text-decoration: none; }
+.link:hover { background: rgba(106, 140, 175, 0.16); }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.sizes { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 22px; }
+.size { font: inherit; color: var(--text); background: transparent; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 14px 16px; cursor: pointer; min-width: 118px; }
+.size:hover, .size.rec { color: var(--sage); border-bottom-color: var(--sage); }
+.size b { display: block; font-size: 26px; font-weight: 600; }
+.size span { display: block; font-size: 14px; color: var(--grey); margin-top: 2px; }
+.size i { display: block; font-style: normal; font-size: 12px; color: var(--sage); margin-top: 4px; }
+.toggles { margin-top: 24px; display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; font-size: 15px; color: var(--grey); }
+.toggles label { display: flex; gap: 8px; align-items: center; }
+input[type="checkbox"] { accent-color: var(--sage); width: 17px; height: 17px; }
+.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 0 auto 6px; max-width: 520px; }
+.progress div { height: 100%; width: 0; background: var(--sage); transition: width 300ms ease; }
+.pcount { color: var(--grey); font-size: 14px; margin-bottom: 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 26px 24px 22px; max-width: 560px; margin: 0 auto; animation: soft 0.25s ease; }
+.tile { width: 76px; height: 76px; border-radius: 20px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 400; color: var(--bg); }
+.host { font-size: 30px; font-weight: 300; word-break: break-all; }
+.facts { color: var(--grey); font-size: 15px; margin: 6px 0 12px; }
+.titles { margin: 8px 0 0; color: #C3CAD6; font-size: 16px; line-height: 1.45; }
+.titles p { margin: 4px 0; }
+.blur .titles p { filter: blur(6px); transition: filter 150ms ease; }
+.blur .titles:hover p, .blur.peek .titles p { filter: none; }
+.guess { margin: 10px 0 0; font-size: 15px; color: var(--sage); }
+.keys { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+.key { font: inherit; font-size: 17px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 14px; padding: 11px 16px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; transition: border-color 150ms ease, background 150ms ease; }
+.key kbd { font: inherit; font-size: 13px; color: var(--grey); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+.key.work:hover, .key.work.hint { border-color: var(--sage); background: #2A3430; }
+.key.distract:hover, .key.distract.hint { border-color: var(--rose); background: #352E32; }
+.key.none:hover, .key.mixed:hover { border-color: var(--blue); }
+.key.hint { box-shadow: 0 0 0 2px rgba(163,190,140,0.25); }
+.toast { min-height: 1.5em; color: var(--sage); font-size: 15px; margin-top: 14px; }
+.toast button { margin-left: 8px; }
+.bar { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; max-width: 560px; margin: 18px auto 0; text-align: left; }
+.panel label { display: flex; gap: 10px; align-items: center; margin: 7px 0; font-size: 16px; }
+.panel .why { color: var(--grey); font-size: 14px; margin-left: 4px; }
+.stat { font-size: 17px; margin: 6px 0; }
+.list { max-height: 150px; overflow: auto; color: #C3CAD6; font-size: 15px; margin-top: 6px; }
+@keyframes soft { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .line, .fade, .card { animation: none; opacity: 1; } .progress div, .size, .key { transition: none; } }
