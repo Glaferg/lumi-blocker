@@ -2,7 +2,7 @@
 
 A calm, step-by-step guide for when Lumi Tab Bridge or Lumi Tab Guard is not behaving the way you expect. Nothing here is urgent. Take a breath, sip some water, and work through the section that matches what you see.
 
-The guard is designed so a broken copy of itself cannot leave your Mac unable to reach school sites, Gmail, LibreChat/Ophelia, or anything on this computer (localhost). Those addresses are never written into the temporary block list.
+The guard is designed so a broken copy of itself cannot leave your Mac unable to reach school sites, Gmail, LibreChat, or anything on this computer (localhost). Those addresses are never written into the temporary block list.
 
 ---
 
@@ -10,7 +10,7 @@ The guard is designed so a broken copy of itself cannot leave your Mac unable to
 
 Any of these counts as a malfunction:
 
-- School sites (Pepperdine, Canvas), Gmail, Google Docs, arXiv, or `http://localhost:3080` (LibreChat/Ophelia) will not load, and the address bar shows something other than a normal page.
+- School sites (Pepperdine, Canvas), Gmail, Google Docs, arXiv, or `http://localhost:3080` (LibreChat) will not load, and the address bar shows something other than a normal page.
 - Distraction sites stay reachable even though a watch is active and the toolbar icon is blue (“Watching”).
 - The toolbar icon never changes, or `firefox-ctl ping` says the bridge is not running while Firefox is open.
 - A page that looks like the quiet “A quiet moment” screen appears when you did not ask for a watch.
@@ -62,7 +62,7 @@ sudo /usr/bin/python3 "/Library/Application Support/LumiTabBridge/bin/lumi-tab-g
 
 ## 3. Stuck temporary hosts block (distraction sites only)
 
-If the guard thought something was wrong, it may have written a marked block into `/etc/hosts` for sixty minutes. Only sites from your watch list go there. School sites, Gmail, localhost, and LibreChat/Ophelia are filtered out and cannot appear.
+If the guard thought something was wrong, it may have written a marked block into `/etc/hosts` for sixty minutes. Only sites from your watch list go there. School sites, Gmail, localhost, and LibreChat are filtered out and cannot appear.
 
 The block is wrapped in these two lines:
 
@@ -255,9 +255,9 @@ If the add-on is missing but the force-install profile is present, restart Firef
 ## 8. What this system will never do
 
 - Change Cold Turkey’s settings, databases, or block lists.
-- Block Pepperdine, any `.edu`, Gmail/Google Docs, arXiv, GitHub, Stack Overflow, Wikipedia, `.gov`, localhost, or LibreChat/Ophelia (`127.0.0.1:3080`).
+- Block Pepperdine, any `.edu`, Gmail/Google Docs, arXiv, GitHub, Stack Overflow, Wikipedia, `.gov`, localhost, or LibreChat (`127.0.0.1:3080`).
 - Shorten the 15-minute uninstall wait, even when run with `sudo`.
 - Leave a hosts block in place after its hour is up (the backup daemon clears it if the main one cannot).
 - Touch Docker, MongoDB, Ollama models, or boot configuration.
 
-If something still feels wrong after these steps, tell Lumi (or Ophelia) what you saw and paste the last few lines of `events.jsonl`. You do not have to fix it alone.
+If something still feels wrong after these steps, tell Lumi  what you saw and paste the last few lines of `events.jsonl`. You do not have to fix it alone.

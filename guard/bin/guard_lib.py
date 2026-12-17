@@ -32,7 +32,7 @@ NEVER_BLOCK = frozenset({
     "arxiv.org", "wikipedia.org", "github.com", "stackoverflow.com",
     "getcoldturkey.com",
 })
-LOCAL_PORTS_SAFE = (8000, 3080, 5001)   # SillyTavern, LibreChat/Ophelia, KoboldCpp
+LOCAL_PORTS_SAFE = (8000, 3080, 5001)   # SillyTavern, LibreChat, KoboldCpp
 
 
 @dataclass
@@ -637,6 +637,6 @@ def perform_uninstall(cfg: Config) -> dict:
 
 # ---------- waiting message (no countdown) ----------
 def waiting_message_text() -> str:
-    """Ophelia-styled: under 25 words, warm, zero-shame, one physical action, no time wording."""
+    """assistant-styled: under 25 words, warm, zero-shame, one physical action, no time wording."""
     return ("Take a slow breath, set the Mac down for a little while, and sip some water. "
             "Things will settle on their own.")

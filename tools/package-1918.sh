@@ -38,7 +38,7 @@ OUT=/workspace/lumi-builds/lumi-1.9.1.8-$SHA.tar.gz
 git ls-files -z | tar --null -T - -czf "$OUT" --transform 's,^,./,'
 echo "$OUT" > /workspace/lumi-builds/lumi-1.9.1.8-hello-latest.txt
 echo "built $OUT"; sha256sum "$OUT"
-# Unsigned XPI (not for install; signing needs Gabriel's go). Must carry both installers.
+# Unsigned XPI (not for install; signing needs the owner's go). Must carry both installers.
 python3 build-xpi.py >/dev/null
 XPI=/workspace/lumi-builds/lumi-1.9.1.8-$SHA-unsigned.xpi
 mv firefox-ctl.xpi "$XPI"

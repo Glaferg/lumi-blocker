@@ -3,7 +3,7 @@
 # Running this again does NOT reset or shorten the wait.
 # Using sudo joins the same queue — it does not skip the wait.
 #
-#   sh /Users/gabriel/Documents/firefox-ctl/guard/uninstall.sh
+#   sh /Users/<you>/Documents/firefox-ctl/guard/uninstall.sh
 #
 # Shows a calm message with no countdown. Lumi is notified via events.jsonl.
 set -eu

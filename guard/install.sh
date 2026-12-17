@@ -2,7 +2,7 @@
 # One-time installer for Lumi Tab Guard. Needs your admin password once.
 # Does NOT run anything by itself when you open this file — you choose to run it.
 #
-#   sudo sh /Users/gabriel/Documents/firefox-ctl/guard/install.sh
+#   sudo sh /Users/<you>/Documents/firefox-ctl/guard/install.sh
 #
 # What it does (and only this):
 #   * Copies the signed extension, native host, scripts and a calm waiting page

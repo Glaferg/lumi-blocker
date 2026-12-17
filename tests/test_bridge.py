@@ -303,7 +303,7 @@ if __name__ == "__main__":
 
 
 class MessageScreenStyleTest(unittest.TestCase):
-    """Guards the calm-screen requirements from Ophelia."""
+    """Guards the calm-screen requirements from the assistant."""
     EXT = os.path.join(ROOT, "extension")
 
     def read(self, name):

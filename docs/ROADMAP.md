@@ -37,7 +37,7 @@ When it is on, notice a stay of 30 minutes or more of active time. Active time i
 
 At 30 minutes, show a gentle break page. The first line is "Hey, are you on track?". That wording is editable in settings. Every further 30 minutes of the same stay, show the page again with "Hey, you've been here awhile", also editable. An optional setting, off by default, replaces the word "awhile" with the actual time spent. That time is a slightly brighter white than the cream sentence around it. The rest of the page stays cream.
 
-The page uses the Ophelia screen: slate background `#1E222A`, cream text `#E5E9F0`, the same fade-in as the message screen, and no countdown, clock, or warning icon. Three buttons, with shortcuts while the page is focused:
+The page uses the assistant screen: slate background `#1E222A`, cream text `#E5E9F0`, the same fade-in as the message screen, and no countdown, clock, or warning icon. Three buttons, with shortcuts while the page is focused:
 
 | Button | Keys | Look | Effect |
 |---|---|---|---|
