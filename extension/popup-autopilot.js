@@ -29,6 +29,10 @@
   async function renderMoods() {
     let st = null, mo = null;
     try { st = await api.runtime.sendMessage({ cmd: "autopilot-status" }); mo = await api.runtime.sendMessage({ cmd: "autopilot-moods" }); } catch (e) { return; }
+    const mk = document.getElementById("mark");
+    if (mk && st && st.running && (st.pending || st.onBreak)) mk.src = "icons/paused-32.png";   // paused Lumi during a break offer or break
+    const bn = document.getElementById("break-now");
+    if (bn) bn.hidden = !(st && st.running && !st.onBreak && st.mode !== "off" && mo && (mo.effective.autopilot || mo.effective.budget));
     const gp = document.getElementById("gamer-panel");
     if (gp) {
       const g = st && st.gamer;
@@ -52,5 +56,12 @@
       }
     }
   }
+  const bn = document.getElementById("break-now");
+  if (bn) bn.addEventListener("click", async () => {
+    bn.disabled = true;
+    try { await api.runtime.sendMessage({ cmd: "autopilot-break-early" }); } catch (e) { /* ignore */ }
+    bn.disabled = false;
+    renderMoods(); render();
+  });
   renderMoods();
 })();

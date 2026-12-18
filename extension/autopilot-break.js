@@ -3,6 +3,17 @@ const api = typeof browser !== "undefined" ? browser : chrome;
 const C = globalThis.AutopilotCopy;
 const $ = id => document.getElementById(id);
 let view = "";
+const OVERSTAY = new URLSearchParams(location.search).get("overstay") === "1";
+function showOverstay(st) {
+  const gamer = !!(st && st.moods && st.moods.gamer);
+  view = "overstay";
+  $("title").textContent = "Break time is up";
+  $("line").textContent = gamer ? "Break's over! Stretch once, then jump back on the beat."
+    : "Your break ran a little long. Stand up, stretch, and ease back in when you're ready.";
+  $("take").hidden = true; $("skip").hidden = true; $("back").hidden = true; $("clock").hidden = true;
+  $("ok").hidden = false;
+  $("beat-call").hidden = true; $("gamer-line").hidden = true;
+}
 function show(kind, st) {
   const c = C[kind];
   if (view !== kind) { const m = $("main"); m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); }
@@ -54,6 +65,7 @@ async function refresh() {
   gamerLine(kind, st);
   beatCall(kind, st);
   if (st && st.onBreak) return show("onBreak", st);
+  if (OVERSTAY && !(st && st.pending)) return showOverstay(st);
   if (st && st.pending) return show(st.pending.reason === "fading" ? "fading" : st.pending.reason === "again" ? "again" : "due", st);
   return show("back", st);
 }

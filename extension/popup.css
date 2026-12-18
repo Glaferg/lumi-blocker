@@ -83,3 +83,9 @@ footer { margin-top: 8px; }
 .g-judge.j-ok { color: #6A8CAF; }
 .g-judge.j-boo { color: #D08770; }
 .g-x { color: #E5E9F0; font-weight: 700; }
+/* Early-break pause button, top right of the header. Only with Autopilot or Budget while a work stretch runs. */
+.break-now { margin-left: auto; align-self: center; width: 32px; height: 32px; padding: 2px; border: 0; border-radius: 50%;
+  background: transparent; color: #6A8CAF; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.break-now[hidden] { display: none; }
+.break-now svg rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.break-now:hover, .break-now:focus-visible { background: rgba(106, 140, 175, 0.18); outline: none; }

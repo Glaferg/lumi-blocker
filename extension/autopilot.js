@@ -1,3 +1,14 @@
+const AP_OVERSTAY_GRACE_MIN = 2;   // still away this long after the break ended = too long
+/* Break overstay: still away AP_OVERSTAY_GRACE_MIN after a break ended = the pause ran too long.
+ * Nag once, and (Gamer) the current beat is a Boo. */
+async function apOpenOverstayNag() {
+  const url = browser.runtime.getURL("autopilot-break.html?overstay=1");
+  try {
+    const open = await browser.tabs.query({ url: browser.runtime.getURL("autopilot-break.html") + "*" });
+    if (open.length) { await browser.tabs.update(open[0].id, { active: true, url }); return; }
+    await browser.tabs.create({ url, active: true });
+  } catch (e) { /* no tabs */ }
+}
 
 /* Break audio: "mute tabs" when a break starts. Lumi remembers exactly which tabs it
  * muted and unmutes only those; tabs the person muted themselves are never touched. */
@@ -93,7 +104,7 @@ function apRecord(live, now) {
   const length = Math.max(0, Math.round(apMin(live, now)));
   const idle = live.idle.slice();
   if (apIdleSince && apIdleSince >= live.stretchStart) idle.push({ from: Math.round((apIdleSince - live.stretchStart) / 60000), to: length });
-  return { length, offset: live.offset, attempts: live.attempts, selfReports: live.selfReports || [], checkins: live.checkins, idle,
+  return { overstayBoo: !!live.overstayBoo, length, offset: live.offset, attempts: live.attempts, selfReports: live.selfReports || [], checkins: live.checkins, idle,
            plannedWork: live.plan.work, tod: AP.todOf(live.stretchStart), day: apDay(live.stretchStart) };
 }
 /* Close the current stretch: score it and learn from it. */
@@ -153,9 +164,21 @@ async function autopilotTick(now) {
   /* Open-ended session that passes X minutes: Gamer comes on fully from here (no Ready to start?). */
   if (apState.session && apState.session.shortGamer && apState.session.openEnded && apGamerFull(now, pr)) apState.session.shortGamer = false;
   if (live.onBreak) {
-    if (now >= live.onBreak.endsAt) await apEndBreak(now);
-    await apSave();
+    if (now >= live.onBreak.endsAt) {
+      const wasIdle = !!(live.onBreak.idleFrom || apIdleSince);
+      const endedAt = live.onBreak.endsAt;
+      await apEndBreak(now);
+      if (wasIdle && apState.live) apState.live.breakIdleWatch = endedAt;   // still away: watch for an overstay
+    }    await apSave();
     return autopilotStatus(now);
+  }
+  if (live.breakIdleWatch) {
+    if (!apIdleSince) live.breakIdleWatch = null;           // came back in time
+    else if (now - live.breakIdleWatch >= AP_OVERSTAY_GRACE_MIN * 60000) {
+      live.breakIdleWatch = null;
+      live.overstayBoo = true;                               // Gamer: this beat is a Boo
+      await apOpenOverstayNag();
+    }
   }
   if (!live.pending) {
     const m = apMin(live, now);
@@ -180,6 +203,22 @@ async function apOpenTab() {
   } catch (e) { /* no tabs */ }
 }
 
+/* Popup pause button: start a break now, even before Lumi suggested one. Same flow as
+ * taking a break (blocking stays on, break timer, paused icon, tab muting if chosen).
+ * Only while Autopilot (or Budget) runs a work stretch. It was not taken at an offer,
+ * so it is not a first-offer break and earns no PERFECT break bonus. */
+async function autopilotBreakEarly(now) {
+  now = now || Date.now();
+  const pr = await apPrefs();
+  await apLoad();
+  const live = apState.live;
+  if (pr.mode === "off" || !(pr.eff.autopilot || pr.eff.budget) || !live || live.onBreak) return autopilotStatus(now);
+  const hadOffer = !!live.pending;
+  const st = await autopilotTakeBreak(now);
+  if (!hadOffer && apState.live && apState.live.onBreak) { apState.live.onBreak.firstOffer = false; await apSave(); }
+  if (apState.live && apState.live.onBreak) await apOpenTab();   // the user asked: show the recommended break
+  return autopilotStatus(now);
+}
 async function autopilotTakeBreak(now) {
   now = now || Date.now();
   await apLoad();
@@ -303,7 +342,7 @@ function autopilotNoteCheckin(focused) {
 function autopilotIconOverride() {
   const live = apState && apState.live;
   if (!live || !(live.pending || live.onBreak)) return null;
-  return { path: { 16: "icons/lumi-paused.svg", 32: "icons/lumi-paused.svg" }, title: live.onBreak ? "Lumi: on a break" : "Lumi: break time" };
+  return { path: { 16: "icons/paused-16.png", 32: "icons/paused-32.png", 48: "icons/paused-48.png", 96: "icons/paused-96.png", 128: "icons/paused-128.png" }, title: live.onBreak ? "Lumi: on a break" : "Lumi: break time" };
 }
 function apIcon() { try { updateToolbar(); } catch (e) { /* headless */ } }
 
@@ -364,6 +403,7 @@ function autopilotMessage(msg) {
   if (/^autopilot-(rate|export)/.test(msg.cmd)) return autopilotMessageRatings(msg);
   if (msg.cmd === "autopilot-status") return autopilotStatus();
   if (msg.cmd === "autopilot-take-break") return autopilotTakeBreak();
+  if (msg.cmd === "autopilot-break-early") return autopilotBreakEarly();
   if (msg.cmd === "autopilot-skip") return autopilotSkip();
   if (msg.cmd === "autopilot-end-break") return autopilotEndBreakNow();
   if (msg.cmd === "autopilot-period") return (async () => {

@@ -157,6 +157,7 @@
     if (self.some(inCur)) floor = worse(floor, share <= SLIP.ok ? "ok" : "boo");
     if (part.some(x => x.tier === "boo")) floor = "boo";
     else if (part.some(x => x.tier === "ok")) floor = worse(floor, "ok");
+    if (s.rec.overstayBoo && start === 0) return true;
     if (!part.length && !o.current) return false;
     const quiet = part.length && part.filter(x => x.quiet).length === part.length;
     const base = quiet ? null : judgeShare(share);
@@ -196,6 +197,7 @@
         if (selfHere) floor = worse(floor, share <= SLIP.ok ? "ok" : "boo");
         if (slice.some(x => x.tier === "boo")) floor = "boo";
         else if (slice.some(x => x.tier === "ok")) floor = worse(floor, "ok");
+        if (s.rec.overstayBoo && i === 0) floor = "boo";   // the break before ran too long
         if (quiet) { raw.push(null); quietRun = true; }
         else {
           let j = judgeShare(share);
