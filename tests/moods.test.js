@@ -13,16 +13,26 @@ test("moods: the old planned checkboxes move into moods once", () => {
 });
 
 test("moods: Gamer needs a break mode, and turns Autopilot on gently", () => {
-  const r = M.setMood({ autopilotMode: "off", breakStyle: "self" }, "gamer", true);
+  const r = M.setMood({ autopilotMode: "off", breakStyle: "autopilot" }, "gamer", true);
   assert.strictEqual(r.prefs.autopilotMode, "quiet");
   assert.strictEqual(r.prefs.breakStyle, "autopilot");
   assert.match(r.note, /always skip/);
   const kept = M.setMood({ autopilotMode: "loud", breakStyle: "rhythm" }, "gamer", true);
   assert.strictEqual(kept.prefs.autopilotMode, "loud"); assert.strictEqual(kept.prefs.breakStyle, "rhythm"); assert.strictEqual(kept.note, "");
-  const b = M.setBreaks(kept.prefs, "self");
-  assert.strictEqual(b.prefs.autopilotMode, "loud", "Gamer keeps breaks on"); assert.match(b.note, /always skip/);
-  assert.strictEqual(M.setBreaks({ autopilotMode: "quiet" }, "self").prefs.autopilotMode, "off");
+  assert.strictEqual(M.setBreaks({ autopilotMode: "quiet" }, "rhythm").prefs.breakStyle, "rhythm");
   assert.strictEqual(M.effective({ moods: { gamer: true }, autopilotMode: "off" }).gamer, false, "no breaks, no Gamer");
+});
+
+test("settings: I'll take my breaks myself is gone, and old self users migrate to quiet Autopilot", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "../extension/options.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "../extension/options.js"), "utf8");
+  assert.ok(!/breaks-self|I'll take my breaks myself/.test(html + js));
+  assert.strictEqual(M.breakStyleOf({ breakStyle: "self" }), "autopilot");
+  const moved = M.migrateBreakStyle({ breakStyle: "self", autopilotMode: "off" });
+  assert.strictEqual(moved.breakStyle, "autopilot");
+  assert.strictEqual(moved.autopilotMode, "quiet");
+  assert.strictEqual(M.setBreaks({}, "self").prefs.breakStyle, "autopilot");
 });
 
 test("moods: Zen pauses Gamer and Autopilot without changing the saved choices", () => {
@@ -42,48 +52,64 @@ test("moods: end screens go Gamer, (Budget later), Stats, skipping moods you don
   assert.deepStrictEqual(M.endChain({ gamer: false, stats: false }), []);
 });
 
-test("gamer: beats are judged by the share of the stretch that slipped (7 of 25 is the edge of OK)", () => {
+test("gamer: five beats per stretch, each judged only on its own slice", () => {
   const p25 = { work: 25, rest: 5 };
+  const p60 = { work: 60, rest: 10 };
+  assert.strictEqual(M.beatLenOf(p25), 5);
+  assert.strictEqual(M.beatLenOf(p60), 12);
+  assert.strictEqual(M.beatLenOf(plan), 10);
   const clean = M.judgeSession([{ rec: { length: 50 }, plan }]);
-  assert.deepStrictEqual(clean.counts, { perfect: 2, streak: 8, good: 0, ok: 0, boo: 0 });
+  assert.strictEqual(clean.beats, 5, "exactly five beats in a finished stretch");
+  assert.deepStrictEqual(clean.counts, { perfect: 2, streak: 3, good: 0, ok: 0, boo: 0 });
   assert.strictEqual(clean.accuracy, 1); assert.strictEqual(clean.fullCombo, true);
+  const hour = M.judgeSession([{ rec: { length: 60 }, plan: p60 }]);
+  assert.strictEqual(hour.beats, 5); assert.strictEqual(hour.accuracy, 1);
   assert.strictEqual(M.judgeShare(0.02), "perfect"); assert.strictEqual(M.judgeShare(0.021), "good");
   assert.strictEqual(M.judgeShare(0.1), "good"); assert.strictEqual(M.judgeShare(0.11), "ok");
-  assert.strictEqual(M.judgeShare(7 / 25), "ok", "the anchor: 7 of 25 is still OK");
-  assert.strictEqual(M.judgeShare(7.1 / 25), "boo");
+  assert.strictEqual(M.judgeShare(0.28), "ok"); assert.strictEqual(M.judgeShare(0.281), "boo");
   const one = M.judgeSession([{ rec: { length: 25, attempts: [3] }, plan: p25 }]);
   assert.strictEqual(one.counts.boo, 1, "a flagged distraction makes its beat a Boo");
-  assert.ok(one.counts.good >= 3 && one.accuracy > 0.4, "later beats recover with the share: " + JSON.stringify(one.counts));
-  const two = M.judgeSession([{ rec: { length: 25, attempts: [3, 12] }, plan: p25 }]);
-  assert.strictEqual(two.stretches[0].judgment, "ok"); assert.strictEqual(two.combo, 0, "OK breaks the combo");
-  const many = M.judgeSession([{ rec: { length: 25, attempts: [3, 8, 12, 18] }, plan: p25 }]);
-  assert.strictEqual(many.stretches[0].judgment, "boo"); assert.ok(many.counts.boo >= 1);
+  assert.ok(one.counts.perfect + one.counts.streak + one.counts.good >= 3, "later beats recover on their own slice: " + JSON.stringify(one.counts));
+  const late = M.judgeSession([{ rec: { length: 25, attempts: [22] }, plan: p25 }]);
+  assert.ok(late.counts.perfect + late.counts.streak >= 3, "an early clean run is not dragged down by a late slip: " + JSON.stringify(late.counts));
+  assert.strictEqual(late.counts.boo, 1);
   const grind = M.judgeSession([{ rec: { length: 120 }, plan }]);
-  assert.ok(grind.accuracy < 0.6 && grind.counts.boo >= 4, JSON.stringify(grind.counts));
+  assert.strictEqual(grind.beats, 5, "overtime stays inside the fifth beat");
+  assert.ok(grind.counts.boo >= 1, JSON.stringify(grind.counts));
+  assert.ok(grind.counts.perfect + grind.counts.streak >= 3, "clean beats before overtime stay clean: " + JSON.stringify(grind.counts));
   assert.strictEqual(M.judgeSession([{ rec: { length: 50, idle: [{ from: 0, to: 50 }] }, plan }]).accuracy, 0, "a long still spell scores nothing");
   assert.strictEqual(M.judgeSession([]).accuracy, 0, "no beats, no points");
 });
 
+test("gamer: fp scales with stretch length, with no consolation points", () => {
+  const AP = require("../extension/autopilot-logic.js");
+  const short = AP.scoreStretch({ length: 25 }, { work: 25, rest: 5 });
+  const hour = AP.scoreStretch({ length: 60 }, { work: 60, rest: 10 });
+  assert.ok(hour > short * 1.8, "an hour is worth more than 25 minutes: " + hour + " vs " + short);
+  assert.strictEqual(AP.scoreStretch({ length: 0 }, { work: 25, rest: 5 }), 0);
+});
+
 test("gamer: quiet (reading) beats take the next active beat's judgment, so reading can be Perfect", () => {
-  const read = M.judgeSession([{ rec: { length: 50, idle: [{ from: 5, to: 13 }] }, plan }]);
-  assert.deepStrictEqual(read.counts, { perfect: 2, streak: 8, good: 0, ok: 0, boo: 0 }, "focused work after reading proves the reading");
-  const sloppy = M.judgeSession([{ rec: { length: 50, idle: [{ from: 5, to: 13 }], attempts: [15, 17, 19, 22, 24] }, plan }]);
-  assert.ok(sloppy.counts.perfect + sloppy.counts.streak <= 1, "a sloppy beat after reading drags the reading down: " + JSON.stringify(sloppy.counts));
+  const read = M.judgeSession([{ rec: { length: 50, idle: [{ from: 0, to: 8 }] }, plan }]);
+  assert.deepStrictEqual(read.counts, { perfect: 2, streak: 3, good: 0, ok: 0, boo: 0 }, "focused work after reading proves the reading");
+  const sloppy = M.judgeSession([{ rec: { length: 50, idle: [{ from: 0, to: 8 }], attempts: [12, 14, 16, 18] }, plan }]);
+  assert.ok(sloppy.counts.boo >= 2, "a sloppy beat after reading drags the reading down: " + JSON.stringify(sloppy.counts));
+  assert.ok(sloppy.counts.perfect + sloppy.counts.streak >= 1, "later clean beats can still recover: " + JSON.stringify(sloppy.counts));
   const tail = M.judgeSession([{ rec: { length: 30, idle: [{ from: 20, to: 30 }] }, plan }]);
   assert.strictEqual(tail.counts.boo + tail.counts.ok, 0, "stretch ends while quiet: previous active beat");
   const onlyQuiet = M.judgeSession([{ rec: { length: 10, idle: [{ from: 0, to: 10 }] }, plan }]);
-  assert.deepStrictEqual([onlyQuiet.counts.good, onlyQuiet.beats], [2, 2], "no active beat at all: Good");
+  assert.deepStrictEqual([onlyQuiet.counts.good, onlyQuiet.beats], [1, 1], "no active beat at all: Good");
   const live = M.judgeSession([{ rec: { length: 30, idle: [{ from: 20, to: 30 }] }, plan }], { live: true });
-  assert.strictEqual(live.last, "pending"); assert.strictEqual(live.pending, 2); assert.strictEqual(live.beats, 4, "pending beats aren't counted yet");
+  assert.strictEqual(live.last, "pending"); assert.strictEqual(live.pending, 1); assert.strictEqual(live.beats, 2, "pending beats aren't counted yet");
 });
 
 test("gamer: self-reported drift is an OK if back within the OK band, and overrides a flagged Boo", () => {
   const p25 = { work: 25, rest: 5 };
   const C = (rec) => M.judgeSession([{ rec, plan: p25 }]).counts;
   assert.strictEqual(C({ length: 25, selfReports: [12] }).ok, 1);
-  assert.strictEqual(C({ length: 25, attempts: [13], selfReports: [12] }).ok, 1, "honesty beats getting caught");
-  assert.strictEqual(C({ length: 25, attempts: [13], selfReports: [12] }).boo, 0);
-  assert.strictEqual(C({ length: 25, attempts: [13], selfReports: [7] }).ok, 1, "a self-report in the beat before covers it");
+  assert.strictEqual(C({ length: 25, attempts: [13], selfReports: [12] }).boo, 0, "honesty beats getting caught");
+  assert.ok(C({ length: 25, attempts: [13], selfReports: [12] }).ok >= 1);
+  assert.strictEqual(C({ length: 25, attempts: [13], selfReports: [9] }).boo, 0, "a self-report in the beat before covers it");
   assert.strictEqual(C({ length: 25, attempts: [2, 7, 12, 17], selfReports: [12] }).boo >= 1, true, "not back within the band: Boo");
   assert.strictEqual(C({ length: 25, attempts: [3, 20], selfReports: [3] }).boo, 1, "a later unowned flagged distraction is still a Boo");
 });
@@ -93,7 +119,7 @@ test("gamer: quiet time tiers: up to 25% judged by the next beat, 25-40% OK, abo
   const C = (rec) => M.judgeSession([{ rec, plan: p50 }]).counts;
   const gaps = []; for (let f = 0; f < 50; f += 10) gaps.push({ from: f, to: f + 9 });
   const c = C({ length: 50, idle: gaps });
-  assert.ok(c.ok >= 2 && c.boo >= 5, JSON.stringify(c));
+  assert.ok(c.ok >= 1 && c.boo >= 3, JSON.stringify(c));
   assert.strictEqual(M.QUIET_OK_SHARE, 0.4);
   const some = C({ length: 50, idle: [{ from: 0, to: 9 }, { from: 15, to: 24 }, { from: 30, to: 38 }] });
   assert.ok(some.ok >= 1, "quiet past 25% is OK: " + JSON.stringify(some));
@@ -106,7 +132,8 @@ test("gamer: idling can't farm Perfects (quiet time is capped like idle fp)", ()
   assert.ok(g.idle9work1.accuracy < 0.1, JSON.stringify(g.idle9work1));
   assert.ok(g.idle9work1.counts.perfect + g.idle9work1.counts.streak <= 3, "at most the 25% quiet allowance can be Perfect: " + JSON.stringify(g.idle9work1));
   assert.ok(g.idle9work1ThenCleanBeat.accuracy < 0.1, JSON.stringify(g.idle9work1ThenCleanBeat));
-  assert.ok(g.longIdle.accuracy < 0.1);
+  assert.ok(g.longIdle.counts.boo >= 3, "the long still spell itself is Boo: " + JSON.stringify(g.longIdle));
+  assert.ok(g.longIdle.accuracy < 0.5, "idling cannot farm a full Perfect stretch");
 });
 
 test("gamer: grades are steep, earned on a fixed bar, and history can only hold them down", () => {
@@ -155,13 +182,19 @@ test("gamer: best-of titles are earned, same length only, biggest record beaten 
 });
 
 test("gamer: break bonuses, with ALL BREAKS PERFECT and the extra +50", () => {
-  const perfect = { firstOffer: true, earned: true, awayMin: 10, rest: 10 };
+  const perfect = { firstOffer: true, earned: true, awayMin: 10, rest: 10, usedMin: 0 };
   const skippedFirst = Object.assign({}, perfect, { firstOffer: false });
-  const short = Object.assign({}, perfect, { awayMin: 5 });
+  const short = Object.assign({}, perfect, { awayMin: 5, usedMin: 5 });
+  const oneMin = Object.assign({}, perfect, { usedMin: 1 });
+  const overMin = Object.assign({}, perfect, { usedMin: 1.01 });
   assert.deepStrictEqual(M.bonus([perfect, perfect]), { breaks: 2, perfect: 2, fp: 500, allPerfect: true, extra: 50 });
   assert.deepStrictEqual(M.bonus([perfect, skippedFirst, short]), { breaks: 3, perfect: 1, fp: 250, allPerfect: false, extra: 0 });
   assert.strictEqual(M.bonus([]).allPerfect, false);
   assert.strictEqual(M.isPerfectBreak(Object.assign({}, perfect, { earned: false })), false, "a break needs real work before it");
+  assert.strictEqual(M.isPerfectBreak(oneMin), true, "at most 1 minute of computer use is still Perfect");
+  assert.strictEqual(M.isPerfectBreak(overMin), false, "more than 1 minute of computer use is not Perfect");
+  assert.strictEqual(M.isPerfectBreak({ firstOffer: true, earned: true, awayMin: 9, rest: 10 }), true, "1 minute used, from rest minus away");
+  assert.strictEqual(M.isPerfectBreak({ firstOffer: true, earned: true, awayMin: 8, rest: 10 }), false, "2 minutes used is not Perfect");
   const s = M.summarize({ stretches: [{ rec: { length: 50 }, plan }, { rec: { length: 50 }, plan }], breaks: [perfect], fp: 1600, minutes: 110 }, []);
   assert.strictEqual(s.total, 1600 + 250 + 50);
   assert.strictEqual(s.grade, "S+");
@@ -192,5 +225,7 @@ test("gamer sim: decent rhythm lands mostly B to A, S/S+ rare, the grinder clear
   const good = gamerStats("steady", { policy: "rhythm" }), grind = gamerStats("steady", { policy: "grind" });
   assert.ok(good.grades.A + good.grades.B >= 55, JSON.stringify(good.grades));
   assert.ok(good.grades["S+"] + good.grades.S <= 15, JSON.stringify(good.grades));
-  assert.ok(grind.grades.F + grind.grades.D >= 95 && grind.meanAccuracy < good.meanAccuracy / 3, JSON.stringify(grind));
+  assert.ok(grind.meanAccuracy < good.meanAccuracy, JSON.stringify(grind));
+  assert.ok(grind.grades.F + grind.grades.D + grind.grades.C >= 60, JSON.stringify(grind.grades));
+  assert.ok((grind.judgments.boo || 0) > (good.judgments.boo || 0), "the grinder collects more Boos");
 });

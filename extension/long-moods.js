@@ -11,7 +11,7 @@
   } catch (e) { return; }
   if (!mo || (pend && pend.kind === "vacation")) return;
   const zenOff = mo.moods.zen && !mo.moods.zenKeepAutopilot;
-  if (mo.breakStyle !== "self" && !zenOff) document.getElementById("autobreak").hidden = false;
+  if (!zenOff) document.getElementById("autobreak").hidden = false;
   if (mo.effective.gamer && st && st.plan && pend && pend.ms) {
     const est = M.estimateFp(pend.ms / 60000, st.plan);
     const el = document.getElementById("gamer-est");

@@ -21,7 +21,16 @@
     return { gamer: m.gamer === true, budget: m.budget === true, stats: m.stats === true,
              zen: m.zen === true, zenKeepAutopilot: m.zenKeepAutopilot === true };
   }
-  function breakStyleOf(p) { return p && (p.breakStyle === "rhythm" || p.breakStyle === "self") ? p.breakStyle : "autopilot"; }
+  function breakStyleOf(p) { return p && p.breakStyle === "rhythm" ? "rhythm" : "autopilot"; }
+  /* Old "I'll take my breaks myself" is gone. Those users get a gentle Autopilot rhythm. */
+  function migrateBreakStyle(p) {
+    const prefs = Object.assign({}, p || {});
+    if (prefs.breakStyle === "self") {
+      prefs.breakStyle = "autopilot";
+      if (prefs.autopilotMode !== "quiet" && prefs.autopilotMode !== "loud") prefs.autopilotMode = "quiet";
+    }
+    return prefs;
+  }
   function hasBreakMode(p) { return !!p && (p.autopilotMode === "quiet" || p.autopilotMode === "loud"); }
 
   /* What is actually on right now. */
@@ -49,22 +58,18 @@
     else return { prefs, note };
     if ((name === "gamer" || name === "budget") && on && !hasBreakMode(prefs)) {
       prefs.autopilotMode = "quiet";
-      if (breakStyleOf(prefs) === "self") prefs.breakStyle = "autopilot";
+      prefs.breakStyle = breakStyleOf(prefs);
       note = COPY.needBreaks;
     }
     prefs.moods = m;
     return { prefs, note };
   }
-  /* Change how breaks happen. "self" turns Autopilot off, unless Gamer or Budget need it. */
+  /* Change how breaks happen: Autopilot suggestions, or a fixed work/break rhythm. */
   function setBreaks(p, style, mode) {
     const prefs = Object.assign({}, p);
-    const m = cleanMoods(p);
     let note = "";
-    prefs.breakStyle = ["autopilot", "rhythm", "self"].includes(style) ? style : breakStyleOf(p);
-    if (prefs.breakStyle === "self") {
-      if (m.gamer || m.budget) { prefs.breakStyle = "autopilot"; prefs.autopilotMode = hasBreakMode(p) ? p.autopilotMode : "quiet"; note = COPY.keptBreaks; }
-      else prefs.autopilotMode = "off";
-    } else prefs.autopilotMode = mode === "loud" || mode === "quiet" ? mode : (hasBreakMode(p) ? p.autopilotMode : "quiet");
+    prefs.breakStyle = style === "rhythm" ? "rhythm" : "autopilot";
+    prefs.autopilotMode = mode === "loud" || mode === "quiet" ? mode : (hasBreakMode(p) ? p.autopilotMode : "quiet");
     return { prefs, note };
   }
 
@@ -78,16 +83,40 @@
   }
 
   /* ---------- Gamer scoring (DDR-strict) ----------
-   * A beat is 5 minutes. Each beat is judged by the share of the work stretch so far
-   * that slipped (distraction dips, overtime past a due break, long still spells),
-   * out of the planned stretch or the time worked, whichever is longer. So 7 of 25
-   * minutes slipping is the edge of OK, and one short slip doesn't sink a beat on its
-   * own. The share is internal: the screens only ever show the judgment and combo.
-   * Short still spells (reading, paper work) are judged by the next active beat. */
-  const BEAT_MIN = 5;
+   * Every work stretch has exactly five beats, each one fifth of the planned stretch
+   * (25 min → 5 min beats, 60 min → 12 min beats). Each beat is judged only on its
+   * own slice: the share of that beat's minutes that slipped. Same bands as before.
+   * Overtime past the planned stretch counts as slip inside the fifth beat, so a
+   * stretch never grows extra beats. The share is internal: screens only show the
+   * judgment and combo. Short still spells (reading, paper work) are judged by the
+   * next active beat. */
+  const BEATS_PER_STRETCH = 5;
+  const BEAT_MIN = 5;                 // beat length of the classic 25-minute stretch
   const SLIP = { perfect: 0.02, good: 0.1, ok: 0.28 };
   const WEIGHT = { perfect: 1, streak: 1, good: 0.6, ok: 0.2, boo: -0.25 };
-  const STREAK_AT = 3, QUIET_BEAT_MIN = 3, SELF_COVER_MIN = 5, QUIET_OK_SHARE = 0.4;
+  const STREAK_AT = 3, QUIET_BEAT_SHARE = 0.6, SELF_COVER_MIN = 5, QUIET_OK_SHARE = 0.4;
+  const BEAT_READY_MIN = 3;           // a partial beat is judged once it has this many minutes
+  function beatLenOf(plan) { return Math.max(1, Number(plan && plan.work) || 25) / BEATS_PER_STRETCH; }
+  function beatIndexOf(minute, plan) {
+    const len = beatLenOf(plan);
+    return Math.min(BEATS_PER_STRETCH - 1, Math.max(0, Math.floor(minute / len)));
+  }
+  function currentBeatIndex(n, plan) {
+    if (!(n > 0)) return 0;
+    if (n >= (plan && plan.work)) return BEATS_PER_STRETCH - 1;
+    const len = beatLenOf(plan);
+    if (Math.abs(n / len - Math.round(n / len)) < 1e-6) return Math.min(BEATS_PER_STRETCH - 1, Math.round(n / len));
+    return beatIndexOf(n, plan);
+  }
+  function minutesInBeat(mins, bi, plan) {
+    const len = beatLenOf(plan), out = [], idx = [];
+    for (let m = 0; m < mins.length; m++) {
+      if (beatIndexOf(m, plan) === bi) { out.push(mins[m]); idx.push(m); }
+    }
+    return { slice: out, idx, len };
+  }
+  function beatReady(slice, plan) { return slice.length >= Math.min(BEAT_READY_MIN, beatLenOf(plan)); }
+  function isQuietBeat(slice) { return slice.length > 0 && slice.filter(x => x.quiet).length / slice.length >= QUIET_BEAT_SHARE; }
   /* "Ready to start?" work types: quiet allowance, then OK up to quietOk; lotsQuiet
    * is when the end screen suggests "Screen and paper" next round. */
   const WORK_TYPES = {
@@ -114,6 +143,7 @@
     const out = [];
     for (let m = 0; m < L; m++) {
       const t = m + off;
+      if (t >= plan.work) { out.push({ slip: 1, quiet: false, tier: null }); continue; }   // overtime sits in the last beat
       const gap = gaps.find(g => m >= g.from && m < g.to);
       if (gap) {
         const short = gap.to - gap.from <= P.idleCreditMaxMin;
@@ -134,7 +164,7 @@
   function judgeShare(x) { return x <= SLIP.perfect ? "perfect" : x <= SLIP.good ? "good" : x <= SLIP.ok ? "ok" : "boo"; }
 
   /* Is the beat in progress right now already a Boo? Same rules as a finished beat,
-   * on the minutes so far of the current beat plus the slip carried from earlier beats.
+   * on the minutes so far of the current beat only (new five-beat boundaries).
    * opts: { current: true } = the person is on a flagged distraction right now.
    * A self-report that keeps the beat within the OK band turns it into an OK (shown again). */
   function liveBeatBoo(stretch, opts) {
@@ -142,22 +172,22 @@
     const o = opts || {};
     const workType = workTypeOf(o.workType);
     const s = stretch, mins = minuteSlips(s.rec, s.plan, workType);
-    const start = Math.floor(mins.length / BEAT_MIN) * BEAT_MIN;
+    const beatLen = beatLenOf(s.plan);
+    const bi = currentBeatIndex(mins.length, s.plan);
+    const { slice: part, idx } = minutesInBeat(mins, bi, s.plan);
+    const start = idx.length ? idx[0] : (bi * beatLen);
     const att = s.rec.attempts || [], self = (s.rec.selfReports || []).slice().sort((a, b) => a - b);
-    let lost = 0;
-    for (let m = 0; m < start; m++) lost += mins[m].slip;
-    const part = mins.slice(start);
-    lost += part.reduce((a, x) => a + x.slip, 0);
-    const share = lost / Math.max(mins.length, s.plan.work);
-    const inCur = x => x >= start;
-    const covered = a => self.some(x => (inCur(x) || (x >= start - BEAT_MIN && x < start)) && Math.abs(x - a) <= SELF_COVER_MIN);
+    const share = part.length ? part.reduce((a, x) => a + x.slip, 0) / part.length : 0;
+    const inCur = x => beatIndexOf(x, s.plan) === bi && x >= start - 1e-9;
+    const inPrev = x => bi > 0 && beatIndexOf(x, s.plan) === bi - 1;
+    const covered = a => self.some(x => (inCur(x) || inPrev(x)) && Math.abs(x - a) <= SELF_COVER_MIN);
     let floor = null;
     if (att.some(a => inCur(a) && !covered(a))) floor = "boo";
     if (o.current && !self.some(inCur)) floor = "boo";
     if (self.some(inCur)) floor = worse(floor, share <= SLIP.ok ? "ok" : "boo");
     if (part.some(x => x.tier === "boo")) floor = "boo";
     else if (part.some(x => x.tier === "ok")) floor = worse(floor, "ok");
-    if (s.rec.overstayBoo && start === 0) return true;
+    if (s.rec.overstayBoo && bi === 0) return true;
     if (!part.length && !o.current) return false;
     const quiet = part.length && part.filter(x => x.quiet).length === part.length;
     const base = quiet ? null : judgeShare(share);
@@ -180,24 +210,24 @@
       const mins = minuteSlips(s.rec, s.plan, workType);
       const raw = [], floors = [];
       const att = s.rec.attempts || [], self = (s.rec.selfReports || []).slice().sort((a, b) => a - b);
-      let lost = 0, quietRun = false;
-      const inb = (x, i) => x >= i && x < i + BEAT_MIN;
-      for (let i = 0; i + 3 <= mins.length; i += BEAT_MIN) {
-        const slice = mins.slice(i, i + BEAT_MIN);
-        lost += slice.reduce((a, x) => a + x.slip, 0);
-        const end = i + slice.length;
-        const share = lost / Math.max(end, s.plan.work);
-        const quiet = slice.filter(x => x.quiet).length >= QUIET_BEAT_MIN;
-        const selfHere = self.some(x => inb(x, i));
+      let quietRun = false;
+      for (let bi = 0; bi < BEATS_PER_STRETCH; bi++) {
+        const { slice, idx } = minutesInBeat(mins, bi, s.plan);
+        if (!beatReady(slice, s.plan)) continue;
+        const share = slice.reduce((a, x) => a + x.slip, 0) / slice.length;
+        const quiet = isQuietBeat(slice);
+        const inb = x => idx.indexOf(x) >= 0 || (idx.length && x >= idx[0] && x <= idx[idx.length - 1]);
+        const inPrev = x => bi > 0 && beatIndexOf(x, s.plan) === bi - 1;
+        const selfHere = self.some(inb);
         /* A flagged distraction is a Boo, unless the person owned it with a
          * self-report (this beat or the one before) and got back within the OK band. */
-        const flagged = att.some(a => inb(a, i) && !self.some(x => (inb(x, i) || (x >= i - BEAT_MIN && x < i)) && Math.abs(x - a) <= SELF_COVER_MIN));
+        const flagged = att.some(a => inb(a) && !self.some(x => (inb(x) || inPrev(x)) && Math.abs(x - a) <= SELF_COVER_MIN));
         let floor = null;
         if (flagged) floor = "boo";
         if (selfHere) floor = worse(floor, share <= SLIP.ok ? "ok" : "boo");
         if (slice.some(x => x.tier === "boo")) floor = "boo";
         else if (slice.some(x => x.tier === "ok")) floor = worse(floor, "ok");
-        if (s.rec.overstayBoo && i === 0) floor = "boo";   // the break before ran too long
+        if (s.rec.overstayBoo && bi === 0) floor = "boo";   // the break before ran too long
         if (quiet) { raw.push(null); quietRun = true; }
         else {
           let j = judgeShare(share);
@@ -327,8 +357,16 @@
     return { tier: null, first: false, line: chase.t.chase + " at " + label + ": " + chase.top.grade + ". Chase it!" };
   }
 
-  /* A perfect break: taken at the first offer, away for nearly all of it, after real work. */
-  function isPerfectBreak(b) { return !!(b && b.firstOffer && b.earned && b.awayMin >= 0.9 * b.rest); }
+  /* Computer minutes during a break. Prefer the recorded usedMin; else rest minus away. */
+  const PERFECT_BREAK_USE_MAX = 1;
+  function breakUsedMin(b) {
+    if (!b) return Infinity;
+    if (b.usedMin != null && Number.isFinite(Number(b.usedMin))) return Number(b.usedMin);
+    return Math.max(0, (Number(b.rest) || 0) - (Number(b.awayMin) || 0));
+  }
+  /* A perfect break: taken at the first offer, after real work, and at most 1 minute
+   * of computer use. More than 1 minute is not Perfect. No other grace. */
+  function isPerfectBreak(b) { return !!(b && b.firstOffer && b.earned && breakUsedMin(b) <= PERFECT_BREAK_USE_MAX); }
   function bonus(breaks) {
     const list = breaks || [];
     const perfect = list.filter(isPerfectBreak).length;
@@ -449,8 +487,8 @@
     return (history || []).map(h => (h.at === at ? Object.assign({}, h, { rating: r }) : h));
   }
 
-  const api = { MOODS, BUDGET_READY, cleanMoods, breakStyleOf, hasBreakMode, effective, setMood, setBreaks, endChain, COPY,
-                BEAT_MIN, SLIP, WEIGHT, QUIET_OK_SHARE, WORK_TYPES, WORK_LABELS, workTypeOf, PAPER_HINT, SELF_COVER_MIN, minuteSlips, judgeShare, STREAK_AT, BAR, absoluteGrade, relativeGrade, BEAT_WORDS, liveBeatBoo, PERFECT_BREAK_FP, ALL_PERFECT_EXTRA, judgeSession, GRADES, durationBucket,
+  const api = { MOODS, BUDGET_READY, cleanMoods, breakStyleOf, migrateBreakStyle, hasBreakMode, effective, setMood, setBreaks, endChain, COPY,
+                BEAT_MIN, BEATS_PER_STRETCH, beatLenOf, SLIP, WEIGHT, QUIET_OK_SHARE, WORK_TYPES, WORK_LABELS, workTypeOf, PAPER_HINT, SELF_COVER_MIN, minuteSlips, judgeShare, STREAK_AT, BAR, absoluteGrade, relativeGrade, BEAT_WORDS, liveBeatBoo, PERFECT_BREAK_FP, ALL_PERFECT_EXTRA, PERFECT_BREAK_USE_MAX, breakUsedMin, judgeSession, GRADES, durationBucket,
                 bucketLabel, grade, bestAt, BEST_TIERS, bestOf, isPerfectBreak, bonus, ENCOURAGE, BREAK_WORDS, summarize, addHistory, estimateFp, GRADE_SCORE, sessionsCsv, daysCsv, rateSession };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.LumiMoods = api;

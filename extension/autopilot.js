@@ -1,12 +1,29 @@
 const AP_OVERSTAY_GRACE_MIN = 2;   // still away this long after the break ended = too long
 /* Break overstay: still away AP_OVERSTAY_GRACE_MIN after a break ended = the pause ran too long.
  * Nag once, and (Gamer) the current beat is a Boo. */
+async function apFocusWindow(windowId) {
+  try {
+    if (windowId != null && browser.windows) await browser.windows.update(windowId, { focused: true, drawAttention: true });
+    else if (browser.windows) {
+      const w = await browser.windows.getLastFocused();
+      if (w) await browser.windows.update(w.id, { focused: true, drawAttention: true });
+    }
+  } catch (e) { /* no windows API */ }
+}
+async function apFocusBreakScreen(tab) {
+  try {
+    if (tab && tab.id != null) await browser.tabs.update(tab.id, { active: true });
+    await apFocusWindow(tab && tab.windowId);
+  } catch (e) { /* no tabs */ }
+}
+
 async function apOpenOverstayNag() {
   const url = browser.runtime.getURL("autopilot-break.html?overstay=1");
   try {
     const open = await browser.tabs.query({ url: browser.runtime.getURL("autopilot-break.html") + "*" });
-    if (open.length) { await browser.tabs.update(open[0].id, { active: true, url }); return; }
-    await browser.tabs.create({ url, active: true });
+    if (open.length) { await browser.tabs.update(open[0].id, { active: true, url }); await apFocusBreakScreen(open[0]); return; }
+    const tab = await browser.tabs.create({ url, active: true });
+    await apFocusBreakScreen(tab);
   } catch (e) { /* no tabs */ }
 }
 
@@ -75,12 +92,12 @@ async function apLoad() {
 }
 async function apSave() { try { await browser.storage.local.set({ [AP_KEY]: apState }); } catch (e) { /* ignore */ } }
 async function apPrefs() {
-  const p = await loadPrefs();
+  const p = MOOD.migrateBreakStyle(await loadPrefs());
   const eff = MOOD.effective(p);
   const mode = eff.autopilot ? p.autopilotMode : "off";   // Zen without "keep Autopilot" pauses it
   const drift = ["short", "medium", "long"].includes(p.autopilotDrift) ? p.autopilotDrift : "medium";
   const style = MOOD.breakStyleOf(p);
-  const rhythm = { work: clampMin(p.rhythmWork, 10, 120, 50), rest: clampMin(p.rhythmRest, 3, 30, 10) };
+  const rhythm = { work: clampMin(p.rhythmWork, 10, 120, 50), rest: clampMin(p.rhythmRest, 1, 30, 10) };
   const gamerMin = clampMin(p.gamerMinMinutes, 5, 180, 20);
   return { mode, drift, style, rhythm, eff, setMode: p.autopilotMode || "off", gamerMin };
 }
@@ -187,7 +204,9 @@ async function autopilotTick(now) {
       live.suggestions.push(Math.round(m));
       live.pending = { reason: sg.reason, at: now };
       apIcon();
-      if (pr.mode === "loud") apOpenTab();
+      await apMuteForBreak();          // mute as soon as the break popup/screen appears
+      await apFocusWindow();
+      if (pr.mode === "loud") await apOpenTab();
     }
   }
   await apSave();
@@ -198,8 +217,9 @@ async function apOpenTab() {
   const url = browser.runtime.getURL("autopilot-break.html");
   try {
     const open = await browser.tabs.query({ url });
-    if (open.length) { await browser.tabs.update(open[0].id, { active: true }); return; }
-    await browser.tabs.create({ url, active: true });
+    if (open.length) { await browser.tabs.update(open[0].id, { active: true }); await apFocusBreakScreen(open[0]); return; }
+    const tab = await browser.tabs.create({ url, active: true });
+    await apFocusBreakScreen(tab);
   } catch (e) { /* no tabs */ }
 }
 
@@ -231,6 +251,7 @@ async function autopilotTakeBreak(now) {
   live.pending = null;
   await apSave(); apIcon();
   await apMuteForBreak();
+  await apFocusWindow();
   return autopilotStatus(now);
 }
 async function apEndBreak(now) {
@@ -242,7 +263,9 @@ async function apEndBreak(now) {
   const br = AP.scoreBreak({ awayMin: Math.round(away / 60000), workedMin: b.workedMin, clockMin: b.clockMin }, live.plan);
   live.fp += br.fp; apState.fp.total += br.fp;
   const fp = live.fp;
-  const brk = { firstOffer: !!b.firstOffer, earned: br.fp > 0, awayMin: Math.round(away / 60000), rest: b.rest };
+  const elapsed = Math.max(0, Math.min(now, b.endsAt) - b.startedAt);
+  const usedMin = Math.max(0, (elapsed - away) / 60000);
+  const brk = { firstOffer: !!b.firstOffer, earned: br.fp > 0, awayMin: Math.round(away / 60000), rest: b.rest, usedMin };
   const perfect = MOOD.isPerfectBreak(brk);
   if (apState.session) { apState.session.breaks.push(brk); apState.session.fp += br.fp; }
   apState.live = apNewStretch(now, br.carry);
@@ -254,6 +277,7 @@ async function autopilotSkip(now) {
   now = now || Date.now();
   await apLoad();
   if (apState.live) apState.live.pending = null;
+  await apUnmuteAfterBreak();
   await apSave(); apIcon();
   return autopilotStatus(now);
 }
@@ -269,7 +293,7 @@ async function autopilotStatus(now) {
   const pr = await apPrefs();
   await apLoad();
   const live = apState.live;
-  const out = { mode: pr.mode, running: !!live, plan: live ? live.plan : AP.planFor(apState.profile, now) };
+  const out = { mode: pr.mode, style: pr.style, running: !!live, plan: live ? live.plan : AP.planFor(apState.profile, now) };
   if (!live) return out;
   out.minutesIn = Math.floor(apMin(live, now));
   out.pending = live.pending;
@@ -431,7 +455,7 @@ function autopilotMessage(msg) {
   });
   if (msg.cmd === "autopilot-breaks-set") return apSerial(async () => {
     const r = MOOD.setBreaks(await loadPrefs(), msg.style, msg.mode);
-    if (msg.style === "rhythm") { r.prefs.rhythmWork = clampMin(msg.work, 10, 120, r.prefs.rhythmWork || 50); r.prefs.rhythmRest = clampMin(msg.rest, 3, 30, r.prefs.rhythmRest || 10); }
+    if (msg.style === "rhythm") { r.prefs.rhythmWork = clampMin(msg.work, 10, 120, r.prefs.rhythmWork || 50); r.prefs.rhythmRest = clampMin(msg.rest, 1, 30, r.prefs.rhythmRest || 10); }
     await savePrefs(r.prefs); await autopilotTick();
     return { ok: true, note: r.note, autopilotMode: r.prefs.autopilotMode, breakStyle: r.prefs.breakStyle };
   });

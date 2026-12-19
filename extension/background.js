@@ -663,15 +663,20 @@ async function loadPrefs() {
     /* Moods replace the old planned "Hardc0re Gamer Vibes" / "Show Session Statistics" checkboxes (moved once here). */
     moods: globalThis.LumiMoods ? LumiMoods.cleanMoods(p) : p.moods,
     breakAudio: p.breakAudio === "mute" ? "mute" : "off",
-    breakStyle: p.breakStyle === "rhythm" || p.breakStyle === "self" ? p.breakStyle : "autopilot",
+    breakStyle: p.breakStyle === "rhythm" ? "rhythm" : "autopilot",
     rhythmWork: Number.isFinite(Number(p.rhythmWork)) && p.rhythmWork >= 10 && p.rhythmWork <= 120 ? Number(p.rhythmWork) : 50,
-    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 3 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
+    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 1 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
     lastWorkType: ["screen", "mixed", "paper"].includes(p.lastWorkType) ? p.lastWorkType : "screen",
     gamerMinMinutes: Number.isFinite(Number(p.gamerMinMinutes)) && Number(p.gamerMinMinutes) >= 5 && Number(p.gamerMinMinutes) <= 180 ? Number(p.gamerMinMinutes) : 20,
     /* "Rate my focus after sessions": off unless chosen; a personal test build may default it on. */
     rateFocus: typeof p.rateFocus === "boolean" ? p.rateFocus
       : !!(globalThis.LUMI_BUILD_DEFAULTS && globalThis.LUMI_BUILD_DEFAULTS.rateFocus)
   };
+  if (p.breakStyle === "self") {
+    prefsCache.breakStyle = "autopilot";
+    if (prefsCache.autopilotMode === "off") prefsCache.autopilotMode = "quiet";
+    try { await browser.storage.local.set({ prefs: Object.assign({}, p, { breakStyle: "autopilot", autopilotMode: prefsCache.autopilotMode }) }); } catch (e) { /* ignore */ }
+  }
   if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
   return prefsCache;
 }
@@ -3992,7 +3997,7 @@ async function cmdOnboardingApply(msg) {
     cacheDistractions: sug.cacheDistractions === true,
     /* Moods and breaks from the setup questions. Budget is recorded only for now. */
     moods: Object.assign({}, cur.moods || {}, { gamer: sug.moodGamer === true, budget: sug.moodBudget === true }),
-    breakStyle: ["autopilot", "rhythm", "self"].includes(sug.breakStyle) ? sug.breakStyle : "autopilot",
+    breakStyle: sug.breakStyle === "rhythm" ? "rhythm" : "autopilot",
     autopilotMode: ["quiet", "loud", "off"].includes(sug.autopilotMode) ? sug.autopilotMode : "off",
     autopilotDrift: ["short", "medium", "long"].includes(sug.autopilotDrift) ? sug.autopilotDrift : "medium",
     rhythmWork: Number(sug.rhythmWork) || 50,
