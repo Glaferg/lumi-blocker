@@ -92,3 +92,28 @@ test("pause button: a break that ends with the person at the computer does not n
   await b.sb.autopilotTick(b.sb.apState.live.onBreak.endsAt + 1000);
   assert.ok(!b.sb.apState.live.overstayBoo);
 });
+
+test("fixed rhythm: a 1-minute break stays 1 minute, not 10", async () => {
+  const b = boot({ breakStyle: "rhythm", rhythmWork: 25, rhythmRest: 1, autopilotMode: "loud" });
+  const t0 = Date.parse("2027-01-05T14:00:00");
+  b.sb.watchCache = { active: true, startedAt: t0, endsAt: t0 + 180 * MIN };
+  let st = await b.sb.autopilotTick(t0);
+  assert.strictEqual(st.plan.rest, 1, "plan uses the saved 1-minute rest");
+  assert.strictEqual(st.plan.work, 25);
+  st = await b.sb.autopilotTick(t0 + 25 * MIN);
+  assert.ok(st.pending, "break offered on the fixed rhythm");
+  await b.sb.autopilotTakeBreak(t0 + 25 * MIN);
+  assert.strictEqual(b.sb.apState.live.onBreak.rest, 1);
+  assert.ok(b.sb.apState.live.onBreak.endsAt - (t0 + 25 * MIN) <= 1 * MIN + 50, "timer is 1 minute");
+  const src = ext("autopilot.js") + ext("background.js") + ext("options.html");
+  assert.match(src, /rhythmRest, 1, 30/);
+  assert.match(ext("background.js"), /rhythmRest >= 1/);
+  assert.match(ext("options.html"), /id="rhythm-rest"[^>]*min="1"/);
+});
+
+test("fixed rhythm wording: scheduled break, not a suggestion", () => {
+  const COPY = require("../extension/autopilot-copy.js");
+  assert.strictEqual(COPY.popupOfferRhythm, "Your scheduled break is now!");
+  assert.match(ext("popup-autopilot.js"), /popupOfferRhythm/);
+  assert.match(ext("autopilot-break.js"), /dueRhythm/);
+});

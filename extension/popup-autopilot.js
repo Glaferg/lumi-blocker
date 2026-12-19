@@ -11,7 +11,8 @@
     const offer = !!(st && st.pending), onBreak = !!(st && st.onBreak);
     box.hidden = !(offer || onBreak);
     if (box.hidden) return;
-    document.getElementById("ap-text").textContent = onBreak ? C.popupOnBreak : C.popupOffer;
+    const rhythm = !!(st && (st.style === "rhythm" || (st.plan && st.plan.source === "fixed")));
+    document.getElementById("ap-text").textContent = onBreak ? C.popupOnBreak : (rhythm ? C.popupOfferRhythm : C.popupOffer);
     const take = document.getElementById("ap-take"), skip = document.getElementById("ap-skip");
     take.hidden = !offer; skip.textContent = onBreak ? "I'm back" : C.skip;
     if (offer && st.plan) take.textContent = C.take(st.plan.rest);

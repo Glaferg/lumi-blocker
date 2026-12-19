@@ -279,20 +279,21 @@ test("moods and breaks questions: S1-S4b map to Gamer, Budget, drift and break s
   assert.ok(ids({ breaks: "rhythm" }).includes("rhythm") && !ids({ breaks: "autopilot" }).includes("rhythm"));
   const s1 = O.settingsFor({ drive: "both", tease: "fun", drift: "short", breaks: "autopilot" });
   assert.deepStrictEqual([s1.moodGamer, s1.moodBudget, s1.breakStyle, s1.autopilotMode, s1.rhythmWork, s1.rhythmRest], [true, true, "autopilot", "loud", 25, 5]);
-  const kind = O.settingsFor({ drive: "gamer", tease: "kind", breaks: "self" });
+  const kind = O.settingsFor({ drive: "gamer", tease: "kind", breaks: "autopilot" });
   assert.strictEqual(kind.moodGamer, false, "teasing declined: Gamer stays off");
-  assert.strictEqual(kind.autopilotMode, "off");
+  assert.strictEqual(kind.autopilotMode, "quiet");
   const kept = O.settingsFor({ drive: "budget", breaks: "self", drift: "long" });
-  assert.strictEqual(kept.breakStyle, "autopilot", "Budget needs breaks");
+  assert.strictEqual(kept.breakStyle, "autopilot", "legacy self maps to Autopilot");
   assert.strictEqual(kept.breaksKept, true);
   assert.deepStrictEqual([kept.rhythmWork, kept.rhythmRest], [90, 20]);
   const picked = O.settingsFor({ breaks: "rhythm", rhythm: "pick", drift: "medium" });
   assert.deepStrictEqual([picked.breakStyle, picked.rhythmWork, picked.rhythmRest, picked.autopilotMode], ["rhythm", 50, 10, "quiet"]);
   assert.strictEqual(O.settingsFor({ breaks: "rhythm", rhythm: "90" }).rhythmWork, 90);
   assert.strictEqual(O.settingsFor({}).autopilotMode, "off", "not answered: nothing new turns on");
-  for (const a of [{ drive: "both", tease: "fun", breaks: "autopilot", drift: "short" }, { drive: "budget", breaks: "self" }, { breaks: "rhythm", rhythm: "50" }]) {
+  for (const a of [{ drive: "both", tease: "fun", breaks: "autopilot", drift: "short" }, { drive: "budget", breaks: "autopilot" }, { breaks: "rhythm", rhythm: "50" }]) {
     for (const c of O.reviewCards(a)) for (const l of c.lines) assert.deepStrictEqual(O.lintLine(l), [], l);
   }
-  assert.ok(O.reviewCards({ drive: "gamer", tease: "fun", breaks: "self" }).some(c => c.id === "gamer"));
-  assert.ok(!O.reviewCards({ drive: "calm", breaks: "self" }).some(c => c.id === "gamer"), "no Gamer card unless Gamer is on");
+  assert.ok(O.reviewCards({ drive: "gamer", tease: "fun", breaks: "autopilot" }).some(c => c.id === "gamer"));
+  assert.ok(!O.reviewCards({ drive: "calm", breaks: "autopilot" }).some(c => c.id === "gamer"), "no Gamer card unless Gamer is on");
+  assert.ok(!O.QUESTIONS.find(q => q.id === "breaks").options.some(o => o.id === "self"), "I'll take them myself is gone");
 });

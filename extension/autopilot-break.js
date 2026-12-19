@@ -18,8 +18,10 @@ function show(kind, st) {
   const c = C[kind];
   if (view !== kind) { const m = $("main"); m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); }
   view = kind;
-  $("title").textContent = c.title;
-  $("line").textContent = c.line;
+  const rhythm = !!(st && (st.style === "rhythm" || (st.plan && st.plan.source === "fixed")));
+  const scheduled = rhythm && (kind === "due" || kind === "fading" || kind === "again") && C.dueRhythm;
+  $("title").textContent = scheduled ? C.dueRhythm.title : c.title;
+  $("line").textContent = scheduled ? C.dueRhythm.line : c.line;
   const offer = kind === "due" || kind === "fading" || kind === "again";
   $("take").hidden = !offer; $("skip").hidden = !offer;
   $("back").hidden = kind !== "onBreak"; $("ok").hidden = kind !== "back";

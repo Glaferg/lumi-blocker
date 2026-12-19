@@ -10,7 +10,9 @@
     take: rest => "Start a " + rest + "-minute break",
     skip: "Keep going",
     popupOffer: "Lumi suggests a short break. Stand up and stretch.",
-    popupOnBreak: "On a break. A short walk away from the screen is perfect."
+    popupOfferRhythm: "Your scheduled break is now!",
+    popupOnBreak: "On a break. A short walk away from the screen is perfect.",
+    dueRhythm: { title: "Your scheduled break is now!", line: "Stand up, stretch your arms high, and fill a glass of water." }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = COPY;
   else root.AutopilotCopy = COPY;
