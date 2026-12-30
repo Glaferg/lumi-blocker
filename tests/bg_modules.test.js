@@ -19,6 +19,15 @@ test("background modules load as plain scripts, with background.js last", () => 
   assert.strictEqual(scripts[scripts.length - 1], "background.js");
 });
 
+test("architecture notes list the background modules and event rules", () => {
+  const src = fs.readFileSync(path.join(ROOT, "ARCHITECTURE.md"), "utf8");
+  for (const name of ["bg-bus.js", "bg-prefs.js", "bg-blocking.js", "bg-checkins.js", "autopilot.js", "bg-moods.js"]) {
+    assert.ok(src.includes(name), name);
+  }
+  assert.match(src, /prefs-changed/);
+  assert.match(src, /gamer-\*/);
+});
+
 test("module test runner lists check-ins, blocking, and a core smoke set", () => {
   const src = fs.readFileSync(path.join(ROOT, "tools/run-module-tests.js"), "utf8");
   assert.match(src, /checkins:/);

@@ -17,7 +17,7 @@ const CHECKIN_BLOCKING_MARKERS = [
   "loadStrikes", "saveStrikes", "WATCH_KEY", "watchCache", "loadWatch", "saveWatch",
   "closeTabsForWatch", "LumiBlocking", "bg-checkins", "bg-blocking", "checkInWatch"
 ];
-const MOOD_MARKERS = ["LumiMoods", "moods-logic", "bg-moods", "gamerHistory", "LumiMoodsGlue"];
+const MOOD_MARKERS = ["LumiMoods", "moods-logic", "bg-moods", "gamerHistory", "LumiMoodsGlue", "gamer-"];
 
 test("moods files do not reference check-in or blocking internals or storage keys", () => {
   for (const file of MOOD_FILES) {
