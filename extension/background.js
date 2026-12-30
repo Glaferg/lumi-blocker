@@ -2161,10 +2161,7 @@ async function openLongPage(pending) {
 }
 
 function extensionTotalMs(ms) {
-  const st0 = watchCache;
-  const now = Date.now();
-  const remaining = W.isActive(st0, now) ? Math.max(0, st0.endsAt - now) : 0;
-  return { remaining, total: remaining + ms };
+  return LumiBlocking.totalMs(ms);
 }
 async function cmdHelpFocus(opts) {
   opts = opts || {};
@@ -2176,11 +2173,11 @@ async function cmdHelpFocus(opts) {
   const span = extensionTotalMs(ms);
   let use = minutes;
   if (opts.choice) {
-    const gate = W.longBlockGate(ms, opts.choice, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, opts.choice, { totalMs: span.total });
     if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()), await extraStatus());
     use = Math.max(1, Math.round(gate.ms / 60000));
   } else {
-    const gate = W.longBlockGate(ms, null, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, null, { totalMs: span.total });
     if (gate.confirm) {
       await openLongPage({ kind: "help-focus", ms: span.total, addMs: ms });
       return Object.assign({ ok: true, longConfirm: { ms: span.total, label: gate.label } }, W.status(await expireIfDue(), Date.now()), await extraStatus());
@@ -2276,11 +2273,11 @@ async function cmdHelpFocusTab(tab, opts) {
   const span = extensionTotalMs(ms);
   let use = minutes;
   if (opts.choice) {
-    const gate = W.longBlockGate(ms, opts.choice, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, opts.choice, { totalMs: span.total });
     if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()));
     use = Math.max(1, Math.round(gate.ms / 60000));
   } else {
-    const gate = W.longBlockGate(ms, null, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, null, { totalMs: span.total });
     if (gate.confirm) {
       await openLongPage({ kind: "help-focus-tab", ms: span.total, addMs: ms, tabId: tab && tab.id });
       return { ok: true, longConfirm: { ms: span.total, label: gate.label } };
@@ -2393,7 +2390,7 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const settings = await ensureSettings();
       const ms = W.requestedDurationMs(msg);
       const span = extensionTotalMs(ms);
-      const gate = W.longBlockGate(ms, msg.longChoice, { totalMs: span.total });
+      const gate = LumiBlocking.longGate(ms, msg.longChoice, { totalMs: span.total });
       if (gate.confirm) {
         await openLongPage({ kind: "start", ms: span.total, addMs: ms, minutes: msg.minutes, durationMs: msg.durationMs, add: !!msg.add });
         return Object.assign({ ok: true, longConfirm: { ms: span.total, label: gate.label } }, W.status(await expireIfDue(), Date.now()), await extraStatus());
@@ -2472,7 +2469,7 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const add = stored.addMs != null ? stored.addMs : stored.ms;
       const gate = stored.kind === "vacation"
         ? W.vacationGate(add, msg.choice, { totalMs: stored.ms })
-        : W.longBlockGate(add, msg.choice, { totalMs: stored.ms });
+        : LumiBlocking.longGate(add, msg.choice, { totalMs: stored.ms });
       try {
         if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()), await extraStatus());
         if (stored.kind === "vacation") {

@@ -559,10 +559,24 @@ async function cmdNotDistractionShortcut() {
 
 
 function blockingWatch() { return watchCache; }
+function blockingTotalMs(ms) {
+  const W = globalThis.WatchLogic;
+  const now = Date.now();
+  const remaining = W.isActive(watchCache, now) ? Math.max(0, watchCache.endsAt - now) : 0;
+  return { remaining: remaining, total: remaining + ms };
+}
+function blockingLongGate(ms, choice, opts) {
+  const W = globalThis.WatchLogic;
+  const span = opts && opts.totalMs != null ? { remaining: 0, total: opts.totalMs } : blockingTotalMs(ms);
+  const gate = W.longBlockGate(ms, choice, { totalMs: span.total });
+  return Object.assign({ span: span }, gate);
+}
 globalThis.LumiBlocking = {
   watch: blockingWatch,
   load: loadWatch,
   save: saveWatch,
+  totalMs: blockingTotalMs,
+  longGate: blockingLongGate,
   isActive: function (now) { return !!(watchCache && globalThis.WatchLogic && WatchLogic.isActive(watchCache, now == null ? Date.now() : now)); },
   checkInsPaused: function (now) { return !!(globalThis.WatchLogic && WatchLogic.checkInsPaused(watchCache, now == null ? Date.now() : now)); }
 };
