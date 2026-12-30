@@ -341,7 +341,7 @@ async function apFinishPeriod(now, pr) {
   return summary;
 }
 
-/* Hooks called from background.js */
+/* Hooks kept for glue tests; production notices arrive on LumiBus. */
 function autopilotNoteAttempt(n) {
   if (!apState || !apState.live || apState.live.onBreak) return;
   const m = Math.round(apMin(apState.live, Date.now()));
@@ -406,6 +406,15 @@ function apOnIdle(state) {
   }
 }
 
+try {
+  if (globalThis.LumiBus && typeof LumiBus.on === "function") {
+    LumiBus.on("distraction-closed", function (p) { autopilotNoteAttempt(p && p.count); });
+    LumiBus.on("self-report", function () { autopilotNoteSelfReport(); });
+    LumiBus.on("checkin-answered", function (p) { autopilotNoteCheckin(p && p.focused); });
+    LumiBus.on("session-ended", function (p) { autopilotTick(p && p.now).catch(function () {}); });
+    LumiBus.on("beat-tick", function (p) { autopilotTick(p && p.now).catch(function () {}); });
+  }
+} catch (e) { /* bus optional in partial boots */ }
 try {
   if (browser.idle) {
     browser.idle.setDetectionInterval(AP_IDLE_SECONDS);

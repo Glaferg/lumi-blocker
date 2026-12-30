@@ -43,6 +43,7 @@
       "autopilot-logic.js",
       "build-defaults.js",
       "moods-logic.js",
+      "bg-bus.js",
       "autopilot.js",
       "background.js"
     ],

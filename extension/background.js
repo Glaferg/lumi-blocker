@@ -209,6 +209,40 @@ const W = globalThis.WatchLogic;
 const S = globalThis.SimilarLogic;
 const F = globalThis.FocusLogic;
 const DC = globalThis.DistractionCache;
+
+/* Cross-module notices. Moods and breaks subscribe; a missing bus falls back
+ * to the old direct hooks so a partial test boot still behaves the same. */
+function lumiEmit(name, payload) {
+  try {
+    if (globalThis.LumiBus && typeof LumiBus.emit === "function") {
+      LumiBus.emit(name, payload);
+      return;
+    }
+  } catch (e) {
+    try { console.error("LumiBus emit failed", name, e); } catch (x) { /* ignore */ }
+  }
+  try {
+    if (name === "distraction-closed" && typeof autopilotNoteAttempt === "function")
+      autopilotNoteAttempt(payload && payload.count);
+    else if (name === "self-report" && typeof autopilotNoteSelfReport === "function")
+      autopilotNoteSelfReport();
+    else if (name === "checkin-answered" && typeof autopilotNoteCheckin === "function")
+      autopilotNoteCheckin(payload && payload.focused);
+    else if ((name === "session-ended" || name === "beat-tick") && typeof autopilotTick === "function")
+      autopilotTick(payload && payload.now).catch(function () {});
+  } catch (e) { /* ignore */ }
+}
+async function lumiEmitAsync(name, payload) {
+  try {
+    if (globalThis.LumiBus && typeof LumiBus.emitAsync === "function") {
+      await LumiBus.emitAsync(name, payload);
+      return;
+    }
+  } catch (e) {
+    try { console.error("LumiBus emit failed", name, e); } catch (x) { /* ignore */ }
+  }
+  lumiEmit(name, payload);
+}
 const SETTINGS_KEY = "settings";
 const APPROVALS_KEY = "approvals";
 /* Lumi's Ed25519 public key. Only Lumi holds the private key; it is not on this Mac. */
@@ -966,7 +1000,7 @@ function closeTabsForWatch(items) {
     });
     if (counted.length) await saveWatch(W.recordClose(next, counted, Date.now()));
     else if (next !== st) await saveWatch(next);
-    if (counted.length && typeof autopilotNoteAttempt === "function") { try { autopilotNoteAttempt(counted.length); } catch (e) { /* ignore */ } }
+    if (counted.length) lumiEmit("distraction-closed", { count: counted.length });
     for (const d of done) {
       if (d.gentle || S.isInterstitial(d.url, d.title)) continue;
       hostEvent("caught", { url: d.url, title: d.title, reason: d.reason, category: d.category || "" });
@@ -2223,7 +2257,7 @@ async function expireIfDue() {
     await scheduleAlarm(next);
     // Only when a window actually ends. A resting status check must not
     // unload the embedding that Balanced just started.
-    if (wasRunning && !(next && next.active)) { verdictMemo.clearMemo(); stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
+    if (wasRunning && !(next && next.active)) { verdictMemo.clearMemo(); stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); lumiEmit("session-ended", { now: now, endsAt: endsAt, stoppedEarly: early }); }
     return next;
   });
 }
@@ -2728,7 +2762,7 @@ async function cmdImDistracted() {
     return plan;
   }
   const out = await applyMark(plan, tab, now);
-  if (typeof autopilotNoteSelfReport === "function") { try { autopilotNoteSelfReport(); } catch (e) { /* ignore */ } }
+  lumiEmit("self-report", {});
   return out;
 }
 async function cmdMarkSignal() {
@@ -3214,7 +3248,7 @@ if (browser.commands && browser.commands.onCommand) {
     if (prefsCache.level !== "light") ensureWorker();
     await sweep();
   }
-  if (typeof autopilotTick === "function") autopilotTick(Date.now()).catch(() => {});
+  lumiEmit("beat-tick", { now: Date.now() });
 })();
 
 async function cmdNotDistraction(url, opts) {
@@ -3986,7 +4020,7 @@ async function answerCheckIn(tab, answer) {
   let live;
   try { live = await browser.tabs.get(tab.id); } catch (e) { return { ok: false }; }
   if (!isCheckInPage(live.url || "")) return { ok: false };
-  if (typeof autopilotNoteCheckin === "function") { try { autopilotNoteCheckin(answer === "yes"); } catch (e) { /* ignore */ } }
+  lumiEmit("checkin-answered", { focused: answer === "yes" });
   const key = "checkin:" + tab.id;
   const found = await savedCheckInForTab(live);
   let saved = found.saved || {};
