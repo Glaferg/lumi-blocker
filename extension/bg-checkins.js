@@ -434,6 +434,9 @@ async function strikeCheckIn(tab, url, title) {
   }
   await saveStrikes(count);
   logCheckIn({ url, title }, "checkin strike", null, "strikes:" + count);
+  try {
+    if (globalThis.LumiBus) LumiBus.emit("strike-added", { count: count, url: url, title: title });
+  } catch (e) { /* a mood subscriber cannot undo a strike */ }
   return "strike";
 }
 

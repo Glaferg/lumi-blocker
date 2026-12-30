@@ -24,7 +24,7 @@ function boot(prefs) {
     async function loadPrefs() { return (await browser.storage.local.get("prefs")).prefs || {}; }
     async function savePrefs(p) { await browser.storage.local.set({ prefs: p }); }
     function updateToolbar() {}`, sb);
-  for (const f of ["autopilot-logic.js", "moods-logic.js", "autopilot.js"]) vm.runInContext(ext(f), sb, { filename: f });
+  for (const f of ["autopilot-logic.js", "moods-logic.js", "bg-bus.js", "autopilot.js", "bg-moods.js"]) vm.runInContext(ext(f), sb, { filename: f });
   if (!sb.W) sb.W = { isActive: (st, now) => !!(st && st.active && now < st.endsAt) };
   return { sb, store };
 }

@@ -17,7 +17,7 @@ let exceptionHint = "";
 function cleanedExceptions(list) {
   if (!Array.isArray(list)) return list;
   // 1.9.1 dropped bare-host search-engine exceptions (duckduckgo.com, etc.).
-  // 1.9.1.1 leaves those existing entries in place unless Gabriel OKs a migration.
+  // 1.9.1.1 leaves those existing entries in place unless a later migration is approved.
   const n = W.normalizePatterns(list);
   if (n.ok.length === list.length && n.ok.every((x, i) => x === list[i])) return list;
   if (n.bad.length) exceptionHint = "Left out an exception that wasn't a site.";
