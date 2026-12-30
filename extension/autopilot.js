@@ -137,8 +137,14 @@ function apCloseStretch(now) {
 
 /* A long block: at least one full work + rest cycle left when the session started. */
 /* Planned block length in minutes; null when it isn't known up front (runs to the 12 h cap). */
+function apWatch() {
+  try {
+    if (globalThis.LumiBlocking && typeof LumiBlocking.watch === "function") return LumiBlocking.watch();
+  } catch (e) { /* glue tests stub watchCache */ }
+  return typeof watchCache !== "undefined" ? watchCache : null;
+}
 function apPlannedMin() {
-  const st = watchCache;
+  const st = apWatch();
   if (!st || !st.endsAt) return null;
   const len = (st.endsAt - (st.startedAt || Date.now())) / 60000;
   return len >= 719 ? null : len;
@@ -148,11 +154,11 @@ function apGamerFull(now, pr) {
   const x = (pr || apPrefsCache || {}).gamerMin || 20;
   const len = apPlannedMin();
   if (len !== null) return len >= x;
-  const st = watchCache;
+  const st = apWatch();
   return !!st && (now - (st.startedAt || now)) / 60000 >= x;
 }
 function apLongBlock(now) {
-  const st = watchCache;
+  const st = apWatch();
   if (!W.isActive(st, now)) return false;
   const plan = apPlan(now);
   return (st.endsAt - (st.startedAt || now)) >= (plan.work + plan.rest) * 60000;
@@ -164,7 +170,7 @@ async function autopilotTick(now) {
   await apLoad();
   if (pr.mode === "off") { if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; apState.session = null; await apSave(); apIcon(); } return { mode: "off" }; }
   if (!apState.profile) apState.profile = AP.newProfile(AP.startRhythm(pr.drift));
-  const active = W.isActive(watchCache, now);
+  const active = W.isActive(apWatch(), now);
   const gamerShortOk = active && pr.eff.gamer;   // short blocks with Gamer on still earn fp and judgments
   if (!active || !(apLongBlock(now) || gamerShortOk)) {
     if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; await apFinishPeriod(now, pr); await apSave(); apIcon(); }

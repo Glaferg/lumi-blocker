@@ -10,7 +10,7 @@ const vm = require("vm");
 
 const DIR = path.join(__dirname, "..", "extension");
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, "manifest.json"), "utf8"));
-const bg = fs.readFileSync(path.join(DIR, "background.js"), "utf8");
+const bg = require("./bg-source").backgroundSource();
 
 function loadLogic() {
   const ctx = { console, URL, URLSearchParams, TextEncoder, TextDecoder, setTimeout, clearTimeout, Promise, Math, Date, JSON, Map, Set, Array, Object, String, Number, RegExp, Symbol, Intl,

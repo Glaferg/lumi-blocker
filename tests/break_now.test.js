@@ -133,9 +133,9 @@ test("fixed rhythm: a 1-minute break stays 1 minute, not 10", async () => {
   await b.sb.autopilotTakeBreak(t0 + 25 * MIN);
   assert.strictEqual(b.sb.apState.live.onBreak.rest, 1);
   assert.ok(b.sb.apState.live.onBreak.endsAt - (t0 + 25 * MIN) <= 1 * MIN + 50, "timer is 1 minute");
-  const src = ext("autopilot.js") + ext("background.js") + ext("options.html");
+  const src = ext("autopilot.js") + require("./bg-source").backgroundSource() + ext("options.html");
   assert.match(src, /rhythmRest, 1, 30/);
-  assert.match(ext("background.js"), /rhythmRest >= 1/);
+  assert.match(require("./bg-source").backgroundSource(), /rhythmRest >= 1/);
   assert.match(ext("options.html"), /id="rhythm-rest"[^>]*min="1"/);
 });
 

@@ -58,7 +58,7 @@ test("settings: Gamer end screen after X minutes (default 20), Breaks autopilot 
   assert.match(o, /<option value="mute">mute tabs<\/option>/);
   assert.match(o, /min="1"/);
   assert.ok(!/breaks-self|I'll take my breaks myself/.test(o));
-  assert.match(ext("background.js"), /: 20,/);
+  assert.match(require("./bg-source").backgroundSource(), /: 20,/);
 });
 test("popup refreshes Autopilot and Gamer while it stays open", () => {
   assert.match(ext("popup-autopilot.js"), /setInterval\(\(\) => \{ render\(\); renderMoods\(\); \}, 1000\)/);

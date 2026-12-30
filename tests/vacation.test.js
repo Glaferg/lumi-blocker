@@ -121,7 +121,7 @@ function boot(opts) {
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-checkins.js", "background.js"])
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-blocking.js", "bg-checkins.js", "background.js"])
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   async function send(msg, sender) {
     for (const fn of listeners) {
@@ -342,7 +342,7 @@ test("only the Welcome Back color crossfade is 5x longer; other pages stay at 70
   const longCss = fs.readFileSync(path.join(EXT, "long.css"), "utf8");
   const popupCss = fs.readFileSync(path.join(EXT, "popup-vacation.css"), "utf8");
   const optCss = fs.readFileSync(path.join(EXT, "options-vacation.css"), "utf8");
-  const bg = fs.readFileSync(path.join(EXT, "background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(longCss, /opacity 700ms ease/);
   assert.match(popupCss, /700 ms/);
   assert.match(popupCss, /opacity 700ms ease/);

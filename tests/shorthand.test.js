@@ -90,6 +90,6 @@ test("1.9.1.9 one cut-off word after a caught phrase (tie-breaker only)", () => 
   // A real word can still match ("star" / stardew); only the unsure page-text pass lets it close.
   assert.strictEqual(S.typoPrefixHit("star", h, {}), true);
   assert.strictEqual(S.typoPrefixHit("steve", history, learned), false);
-  const bg = require("fs").readFileSync(require("path").join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /pass === 2 && out\.decision !== "close" && out\.category === "other or unsure" &&\s*S\.typoPrefixHitUrl/);
 });

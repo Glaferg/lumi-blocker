@@ -68,7 +68,7 @@ test("Thorough with embeddings still closes a typo query from the keyword list",
 test("judgeLocal and Thorough classify pass CT keywords into the typo check", () => {
   const fs = require("fs");
   const path = require("path");
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   const host = fs.readFileSync(path.join(__dirname, "../host/similar.py"), "utf8");
   assert.match(bg, /keywords:\s*gemmaHist\.keywords/);
   assert.match(bg, /keywordHits\([\s\S]*gemmaHist\.keywords/);
