@@ -3111,6 +3111,24 @@ async function cmdSorterKeepTitles(on) {
   return { ok: true };
 }
 
+globalThis.LumiCheckInHost = {
+  loadPrefs: loadPrefs,
+  loadSettings: loadSettings,
+  saveSettings: saveSettings,
+  loadProfile: loadProfile,
+  saveProfile: saveProfile,
+  loadProfileData: loadProfileData,
+  judge: judge,
+  cmdHelpFocus: cmdHelpFocus,
+  gentleInPlace: gentleInPlace,
+  logDecision: logDecision,
+  settleVacation: settleVacation,
+  vacationPresent: function () { return !!vacationCache; },
+  extraAllow: function () { return extraAllow; },
+  gemmaKeywords: function () { return (gemmaHist && gemmaHist.keywords) || []; },
+  ollamaBase: function () { return ollamaBase; }
+};
+
 loadSetup().catch(() => {});
 migrateOpinionList().catch(() => {});
 loadGemmaHist().finally(() => { connect(); });

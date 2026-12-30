@@ -37,6 +37,16 @@ test("check-ins and blocking do not reference moods", () => {
   }
 });
 
+test("check-ins call injected host and blocking APIs, not background.js globals", () => {
+  const src = read("bg-checkins.js");
+  assert.match(src, /LumiCheckInHost/);
+  assert.match(src, /LumiBlocking\.load/);
+  for (const bare of ["await loadPrefs(", "await loadSettings(", "await judge(", "await cmdHelpFocus(",
+                      "await gentleInPlace(", "vacationCache", "gemmaHist", "lumiEmit(", "watchCache"]) {
+    assert.ok(!src.includes(bare), "bg-checkins.js still has " + bare);
+  }
+});
+
 test("a throwing mood subscriber is isolated by the bus", () => {
   const sandbox = { console: { log() {}, error() {}, warn() {}, info() {} }, globalThis: null };
   sandbox.globalThis = sandbox;

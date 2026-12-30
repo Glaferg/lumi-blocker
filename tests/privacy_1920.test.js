@@ -37,7 +37,7 @@ test("private tabs are guarded at every place Lumi judges, logs or saves", () =>
     const at = src.indexOf("function " + fn + "(");
     assert.ok(at >= 0, fn);
     const body = src.slice(at, src.indexOf("\n}\n", at));
-    assert.match(body, /isPrivateTab\(|\.incognito/, fn);
+    assert.match(body, /isPrivateTab\(|checkInIsPrivateTab\(|\.incognito/, fn);
   }
 });
 

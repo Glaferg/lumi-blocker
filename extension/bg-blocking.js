@@ -561,6 +561,8 @@ async function cmdNotDistractionShortcut() {
 function blockingWatch() { return watchCache; }
 globalThis.LumiBlocking = {
   watch: blockingWatch,
+  load: loadWatch,
+  save: saveWatch,
   isActive: function (now) { return !!(watchCache && globalThis.WatchLogic && WatchLogic.isActive(watchCache, now == null ? Date.now() : now)); },
   checkInsPaused: function (now) { return !!(globalThis.WatchLogic && WatchLogic.checkInsPaused(watchCache, now == null ? Date.now() : now)); }
 };

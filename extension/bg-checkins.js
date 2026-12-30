@@ -1,19 +1,46 @@
 "use strict";
 /* Check-ins: dwell, prompt, strikes, recovery, chat glances.
  * Owns checkinStrikes, checkinDwell, checkin:*, checkinOrphans.
- * Reads the running watch through LumiBlocking when that module is loaded. */
+ * Declared deps: LumiBus, LumiBlocking, WatchLogic, SimilarLogic, JudgeQueue,
+ * and LumiCheckInHost (injected by the orchestrator after load). */
+const WL = globalThis.WatchLogic;
+const SL = globalThis.SimilarLogic;
+
+function checkInHost() {
+  const h = globalThis.LumiCheckInHost;
+  if (!h) throw new Error("LumiCheckInHost is not registered");
+  return h;
+}
+function checkInIsPrivateTab(tab) { return !!(tab && tab.incognito); }
+function checkInIsOwnPage(url) {
+  if (typeof url !== "string") return false;
+  try {
+    const page = browser.runtime.getURL("message.html");
+    if (url.startsWith(page)) return true;
+    const origin = new URL(page).origin;
+    return origin !== "null" && url.startsWith(origin + "/");
+  } catch (e) { return false; }
+}
+function checkInEmit(name, payload) {
+  try {
+    if (globalThis.LumiBus && typeof LumiBus.emit === "function") LumiBus.emit(name, payload);
+  } catch (e) {
+    try { console.error("LumiBus emit failed", name, e); } catch (x) { /* ignore */ }
+  }
+}
+
 function checkInWatch() {
   try {
     if (globalThis.LumiBlocking && typeof LumiBlocking.watch === "function") return LumiBlocking.watch();
-  } catch (e) { /* blocking API optional during the split */ }
-  return typeof watchCache !== "undefined" ? watchCache : null;
+  } catch (e) { /* blocking API required at runtime */ }
+  return null;
 }
 
 /* 1.9.2.0 check-in strikes: one stored count; a new session sets it to 0. */
 const STRIKES_KEY = "checkinStrikes";
 async function loadStrikes() {
   const stored = (await browser.storage.local.get(STRIKES_KEY))[STRIKES_KEY];
-  const now = W.strikesNow(stored, checkInWatch(), Date.now());
+  const now = WL.strikesNow(stored, checkInWatch(), Date.now());
   if (!stored || stored.count !== now.count || stored.session !== now.session)
     await browser.storage.local.set({ [STRIKES_KEY]: now });
   return now;
@@ -93,7 +120,7 @@ function checkInTabCovers(tab, item, all) {
 }
 
 function tabStillRestoring(tab) {
-  if (!tab || isPrivateTab(tab)) return false;
+  if (!tab || checkInIsPrivateTab(tab)) return false;
   if (tab.pendingUrl) return true;
   if (!tab.url) return true;
   return false;
@@ -152,7 +179,7 @@ async function dedupeCheckInTabs() {
   const all = await readAllLocal();
   const groups = new Map();
   for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
+    if (!tab || !Number.isInteger(tab.id) || checkInIsPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
     const prompt = checkInPromptId(tab, all);
     if (!prompt) continue;
     if (!groups.has(prompt)) groups.set(prompt, []);
@@ -237,9 +264,9 @@ async function recoverPendingCheckIns() {
     if (tabs.some(tabStillRestoring)) return;
     const latest = await readAllLocal();
     if (tabs.some(t => checkInTabCovers(t, item, latest))) continue;
-    let tab = tabs.find(t => t && !isPrivateTab(t) && !isCheckInPage(t.url || "") && t.url === item.url) || null;
+    let tab = tabs.find(t => t && !checkInIsPrivateTab(t) && !isCheckInPage(t.url || "") && t.url === item.url) || null;
     if (!tab && item.id) {
-      const live = tabs.find(t => t && t.id === item.id && !isPrivateTab(t));
+      const live = tabs.find(t => t && t.id === item.id && !checkInIsPrivateTab(t));
       if (live && !isCheckInPage(live.url || "") && live.url === item.url) tab = live;
     }
     if (!tab) {
@@ -248,10 +275,10 @@ async function recoverPendingCheckIns() {
     }
     if (!tab || !Number.isInteger(tab.id)) continue;
     const now = Date.now();
-    const host = W.hostOf(item.url);
+    const host = WL.hostOf(item.url);
     const prev = item.dwell && typeof item.dwell === "object" ? clampDwellClock(Object.assign({}, item.dwell), now) : {};
     dwellByTab.set(tab.id, Object.assign({
-      since: now, site: W.registrableDomain(host) || host, page: item.url, host: host,
+      since: now, site: WL.registrableDomain(host) || host, page: item.url, host: host,
       url: item.url, title: item.title, lastSeen: now, askedAt: 0, askedPage: "",
       verdict: null, verdictPage: "", verdictAt: 0, offTrack: 0, followSince: 0,
       followShown: false, chat: false
@@ -344,7 +371,7 @@ async function noteIdleState(state) {
     const away = Date.now() - (idleSince || Date.now());
     computerIdle = false;
     idleSince = 0;
-    if (away >= W.CHECKIN_AWAY_MS) {
+    if (away >= WL.CHECKIN_AWAY_MS) {
       dwellByTab.clear();
       try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
     } else shiftDwellClocks(away);
@@ -361,7 +388,7 @@ async function refreshIdleState() {
 
 function isCheckInPage(url) {
   if (typeof url !== "string" || url.indexOf("/checkin.html") < 0) return false;
-  if (isOwnPage(url)) return true;
+  if (checkInIsOwnPage(url)) return true;
   try { return url.startsWith(browser.runtime.getURL("checkin.html")); } catch (e) { return false; }
 }
 
@@ -384,22 +411,22 @@ async function showCheckIn(tab, backUrl, backTitle) {
 }
 
 async function markDistraction(url) {
-  const data = await loadProfileData();
-  if (data && S.allowReason(data, url, extraAllow)) return;
-  const keys = W.markKeys(url);
+  const data = await checkInHost().loadProfileData();
+  if (data && SL.allowReason(data, url, checkInHost().extraAllow())) return;
+  const keys = WL.markKeys(url);
   if (!keys.length) return;
   try { await removeAllowFor(url); } catch (e) { /* marking still happens */ }
-  const settings = await loadSettings() || { sites: [], exceptions: [], similar: true };
+  const settings = await checkInHost().loadSettings() || { sites: [], exceptions: [], similar: true };
   let sites = (settings.sites || []).slice();
   let changed = false;
   for (const key of keys) {
     if (sites.indexOf(key) < 0) { sites = sites.concat([key]); changed = true; }
   }
-  if (changed) await saveSettings(Object.assign({}, settings, { sites }));
-  const st = await loadWatch();
-  if (W.isActive(st, Date.now())) {
-    const grown = W.growPatterns(st, keys);
-    if (grown.added) await saveWatch(grown.state);
+  if (changed) await checkInHost().saveSettings(Object.assign({}, settings, { sites }));
+  const st = await LumiBlocking.load();
+  if (WL.isActive(st, Date.now())) {
+    const grown = WL.growPatterns(st, keys);
+    if (grown.added) await LumiBlocking.save(grown.state);
   }
 }
 
@@ -417,18 +444,18 @@ function followAgain(d) {
 /* A strike for No or no response. Once `limit` strikes stand, a session starts
  * (unless one is running) and a quiet interrupt shows. Yes never adds one. */
 async function strikeCheckIn(tab, url, title) {
-  if (W.checkInsPaused(checkInWatch(), Date.now())) return "paused";
-  const prefs = await loadPrefs();
+  if (WL.checkInsPaused(checkInWatch(), Date.now())) return "paused";
+  const prefs = await checkInHost().loadPrefs();
   const strikes = await loadStrikes();
   const count = strikes.count + 1;
-  const limit = W.strikeLimitOf(prefs);
+  const limit = WL.strikeLimitOf(prefs);
   if (limit > 0 && count > limit) {
     logCheckIn({ url, title }, "checkin strike session", null, "strikes:" + strikes.count);
     await saveStrikes(0);
-    if (tab) await gentleInPlace(tab, url, title, { text: W.STRIKE_TEXT, title: W.STRIKE_TITLE, tone: "blue" });
-    if (!W.isActive(checkInWatch(), Date.now())) {
-      const minutes = Math.min(60, W.normalizeDefaultMinutes(prefs.defaultMinutes));
-      try { await cmdHelpFocus({ minutes }); } catch (e) { /* the interrupt still shows */ }
+    if (tab) await checkInHost().gentleInPlace(tab, url, title, { text: WL.STRIKE_TEXT, title: WL.STRIKE_TITLE, tone: "blue" });
+    if (!WL.isActive(checkInWatch(), Date.now())) {
+      const minutes = Math.min(60, WL.normalizeDefaultMinutes(prefs.defaultMinutes));
+      try { await checkInHost().cmdHelpFocus({ minutes }); } catch (e) { /* the interrupt still shows */ }
     }
     return "session";
   }
@@ -445,7 +472,7 @@ async function strikeCheckIn(tab, url, title) {
 async function presentCheckIn(tab, d, url, title, which) {
   // 1.9.2.0: a work session already polices tabs, so no check-in shows
   // during one and nothing counts as a strike.
-  if (W.checkInsPaused(checkInWatch(), Date.now())) return "suppressed";
+  if (WL.checkInsPaused(checkInWatch(), Date.now())) return "suppressed";
   const prevShown = d.shownAt || 0;
   const prevAnswered = d.answered || "";
   d.shownAt = Date.now();
@@ -464,54 +491,54 @@ async function presentCheckIn(tab, d, url, title, which) {
 /* The allowed list: sites in profile.focusSites (the sorter's F writes the same record) and, for mixed-use
  * sites, page entries in settings.allowedPages. Yes allows, "I'm distracted" or No takes it back. */
 async function allowedNow() {
-  const profile = await loadProfile();
-  const settings = (await loadSettings()) || {};
+  const profile = await checkInHost().loadProfile();
+  const settings = (await checkInHost().loadSettings()) || {};
   return { sites: (profile && profile.focusSites) || [], pages: settings.allowedPages || [] };
 }
 async function isAllowedPage(url) {
-  try { return W.allowCovers(url, await allowedNow()); } catch (e) { return false; }
+  try { return WL.allowCovers(url, await allowedNow()); } catch (e) { return false; }
 }
 async function allowFromCheckIn(url) {
   if (!url || !/^https?:/i.test(url)) return;
-  const data = await loadProfileData();
-  if (data && S.allowReason(data, url, extraAllow)) return;      // already always open
+  const data = await checkInHost().loadProfileData();
+  if (data && SL.allowReason(data, url, checkInHost().extraAllow())) return;      // already always open
   const cur = await allowedNow();
-  const r = W.allowAdd(cur, url);
+  const r = WL.allowAdd(cur, url);
   if (!r.changed) return;
   if (r.entry.kind === "site") {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    const profile = JSON.parse(JSON.stringify(await checkInHost().loadProfile()));
     profile.focusSites = r.allowed.sites;
-    await saveProfile(profile);
+    await checkInHost().saveProfile(profile);
   } else {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
+    const settings = (await checkInHost().loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await checkInHost().saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
   }
 }
 async function removeAllowFor(url) {
   if (!url || !/^https?:/i.test(url)) return false;
   const cur = await allowedNow();
-  const r = W.allowRemoveFor(cur, url);
+  const r = WL.allowRemoveFor(cur, url);
   if (!r.changed) return false;
   if (r.allowed.sites.length !== cur.sites.length) {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    const profile = JSON.parse(JSON.stringify(await checkInHost().loadProfile()));
     profile.focusSites = r.allowed.sites;
-    await saveProfile(profile);
+    await checkInHost().saveProfile(profile);
   }
   if (r.allowed.pages.length !== cur.pages.length) {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
+    const settings = (await checkInHost().loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await checkInHost().saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
   }
   return true;
 }
 async function removeAllowEntry(kind, entry) {
   const e = String(entry || "").toLowerCase();
   if (kind === "site") {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
+    const profile = JSON.parse(JSON.stringify(await checkInHost().loadProfile()));
     profile.focusSites = (profile.focusSites || []).filter(h => String(h).toLowerCase() !== e);
-    await saveProfile(profile);
+    await checkInHost().saveProfile(profile);
   } else {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: (settings.allowedPages || []).filter(p => String(p).toLowerCase() !== e) }));
+    const settings = (await checkInHost().loadSettings()) || { sites: [], exceptions: [], similar: true };
+    await checkInHost().saveSettings(Object.assign({}, settings, { allowedPages: (settings.allowedPages || []).filter(p => String(p).toLowerCase() !== e) }));
   }
 }
 
@@ -521,7 +548,7 @@ async function answerCheckIn(tab, answer) {
   let live;
   try { live = await browser.tabs.get(tab.id); } catch (e) { return { ok: false }; }
   if (!isCheckInPage(live.url || "")) return { ok: false };
-  lumiEmit("checkin-answered", { focused: answer === "yes" });
+  checkInEmit("checkin-answered", { focused: answer === "yes" });
   const key = "checkin:" + tab.id;
   const found = await savedCheckInForTab(live);
   let saved = found.saved || {};
@@ -549,7 +576,7 @@ async function answerCheckIn(tab, answer) {
     d.answered = "no";
     d.marked = true;
     if (back) await markDistraction(back);
-    if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
+    if (Number((await checkInHost().loadPrefs()).followUpMinutes) > 0) followAgain(d);
     interrupt = (await strikeCheckIn(tab, back, saved.title || d.title)) === "session";
   } else {
     d.answered = "yes";
@@ -591,7 +618,7 @@ async function dismissOpenCheckIns() {
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
   for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
+    if (!tab || !Number.isInteger(tab.id) || checkInIsPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
     await returnFromCheckIn(tab);
     const d = dwellByTab.get(tab.id);
     if (d && !d.answered) { d.shownAt = 0; d.followShown = false; }
@@ -626,10 +653,10 @@ const checkInQueue = JudgeQueue.create({ retryMs: 60000 });
 
 function logCheckIn(d, action, v, reason) {
   try {
-    logDecision({
+    checkInHost().logDecision({
       url: d.url || "", title: d.title || "", pageType: "site", query: "",
       rule: "checkin" + (reason ? ":" + reason : "") + (v && v.source ? ":" + v.source : ""),
-      pass: v && v.pass || null, confidence: W.checkInConfidence(v),
+      pass: v && v.pass || null, confidence: WL.checkInConfidence(v),
       category: v && v.category || "", action
     });
   } catch (e) { /* logging cannot stop a check-in */ }
@@ -641,9 +668,9 @@ function askCheckIn(tabId, d) {
   d.askedPage = page;
   const t0 = Date.now();
   const req = checkInQueue.request(tabId, page, async () => {
-    const settings = await loadSettings();
+    const settings = await checkInHost().loadSettings();
     const judgeTab = { id: tabId, url, title, status: "complete" };
-    return judge(judgeTab, (settings && settings.sites) || [], undefined, undefined, { cover: false, skipCache: true });
+    return checkInHost().judge(judgeTab, (settings && settings.sites) || [], undefined, undefined, { cover: false, skipCache: true });
   });
   if (!req.started && !req.queued) return;
   req.promise.then((out) => {
@@ -657,13 +684,13 @@ function askCheckIn(tabId, d) {
     cur.verdict = v;
     cur.verdictPage = page;
     cur.verdictAt = Date.now();
-    logCheckIn(Object.assign({}, cur, { url, title }), "checkin verdict", v, W.checkInClearlyWork(v) ? "work" : "not work");
+    logCheckIn(Object.assign({}, cur, { url, title }), "checkin verdict", v, WL.checkInClearlyWork(v) ? "work" : "not work");
   }).catch(() => {});
 }
 
 async function runCheckPlan(tab, d, prefs) {
   const now = Date.now();
-  const plan = W.checkInPlan(now, d, {
+  const plan = WL.checkInPlan(now, d, {
     level: prefs.level, checkInOn: prefs.checkInOn, checkInMinutes: prefs.checkInMinutes,
     followUpMinutes: prefs.followUpMinutes, gemmaLeadMs: gemmaLeadMs
   }, { inFlight: checkInQueue.inFlight(tab.id, d.page), retryMs: checkInQueue.retryMs });
@@ -714,14 +741,14 @@ async function tickCheckIn() {
 async function tickCheckInOnce() {
   await restoreDwellStore();
   await refreshIdleState();
-  const prefs = await loadPrefs();
-  if (!W.checkInEnabled(prefs)) return;
+  const prefs = await checkInHost().loadPrefs();
+  if (!WL.checkInEnabled(prefs)) return;
   if (computerIdle) return;   // nobody is here to answer; clocks pause until they return
-  if (vacationCache && (await settleVacation()) === "active") {
+  if (checkInHost().vacationPresent() && (await checkInHost().settleVacation()) === "active") {
     await dismissOpenCheckIns();
     return;  // check-ins are off on vacation
   }
-  if (W.checkInsPaused(checkInWatch(), Date.now())) { await loadStrikes(); await pauseCheckInsForSession(); return; }
+  if (WL.checkInsPaused(checkInWatch(), Date.now())) { await loadStrikes(); await pauseCheckInsForSession(); return; }
   const active = await activeTab();
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
@@ -736,14 +763,14 @@ async function tickCheckInOnce() {
   const now = Date.now();
   for (const tab of tabs) {
     if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
-    if (isPrivateTab(tab)) continue;
+    if (checkInIsPrivateTab(tab)) continue;
     let d = dwellByTab.get(tab.id);
     if (!d) {
       const saved = (await savedCheckInForTab(tab)).saved || {};
       const back = safeReturnUrl(saved.url || "");
       if (!back) { await returnFromCheckIn(tab); continue; }
-      const host = W.hostOf(back);
-      d = { since: now, site: W.registrableDomain(host) || host, page: back, host, url: back, title: saved.title || "",
+      const host = WL.hostOf(back);
+      d = { since: now, site: WL.registrableDomain(host) || host, page: back, host, url: back, title: saved.title || "",
             lastSeen: now, askedAt: 0, askedPage: "", verdict: null, verdictPage: "", verdictAt: 0,
             shownAt: now, answered: "", offTrack: 0, followSince: 0, followShown: false, chat: false };
       dwellByTab.set(tab.id, d);
@@ -754,18 +781,18 @@ async function tickCheckInOnce() {
   }
   await saveDwellStore();
   if (!active || seen.has(active.id)) return;
-  if (isPrivateTab(active)) return;            // no check-ins or strikes from private windows
+  if (checkInIsPrivateTab(active)) return;            // no check-ins or strikes from private windows
   const url = active.url || "";
-  if (!/^https?:/i.test(url) || isOwnPage(url)) return;
-  const page = W.appScopeKey(url) || url.split("#")[0];
-  const host = W.hostOf(url);
-  const site = W.registrableDomain(host) || host;
+  if (!/^https?:/i.test(url) || checkInIsOwnPage(url)) return;
+  const page = WL.appScopeKey(url) || url.split("#")[0];
+  const host = WL.hostOf(url);
+  const site = WL.registrableDomain(host) || host;
   const prev = dwellByTab.get(active.id);
   if (await isAllowedPage(url)) {                // allowed by a past Yes (or F): no check-ins for it
     if (prev) await clearCheckIn(active.id);
     return;
   }
-  const stepped = W.stepCheckInDwell(prev, {
+  const stepped = WL.stepCheckInDwell(prev, {
     site, url, page, title: active.title || "", host, now,
     sibling: (!prev || prev.site !== site) ? siblingDwell(active.id, site) : null
   });
@@ -778,36 +805,36 @@ async function tickCheckInOnce() {
 const chatByTab = new Map();
 
 async function judgeChatGlance(tab, sample) {
-  const prefs = await loadPrefs();
-  const data = await loadProfileData();
+  const prefs = await checkInHost().loadPrefs();
+  const data = await checkInHost().loadProfileData();
   const text = String(sample || "").slice(-1500);
   if (prefs.level !== "thorough") {
-    const learned = await loadProfile();
-    const judged = S.judge({
+    const learned = await checkInHost().loadProfile();
+    const judged = SL.judge({
       data, url: tab.url || "", title: tab.title || "", text,
-      words: S.tokenize(text, data).slice(0, 40),
+      words: SL.tokenize(text, data).slice(0, 40),
       patterns: (checkInWatch() && checkInWatch().patterns) || [],
-      level: prefs.level, learned, keywords: gemmaHist.keywords || [], chatScreen: true
+      level: prefs.level, learned, keywords: checkInHost().gemmaKeywords() || [], chatScreen: true
     });
     if (judged && judged.confidence == null && judged.distract != null)
       return Object.assign({ confidence: judged.distract }, judged);
     return judged || { decision: "leave" };
   }
-  const learned = await loadProfile();
-  const user = S.thoroughUser({
+  const learned = await checkInHost().loadProfile();
+  const user = SL.thoroughUser({
     url: tab.url || "", title: tab.title || "",
     patterns: (checkInWatch() && checkInWatch().patterns) || [],
     data, learned, history: "",
-    words: S.tokenize(text, data).slice(0, 40),
+    words: SL.tokenize(text, data).slice(0, 40),
     head: text.slice(0, 300)
   });
-  const res = await fetch(ollamaBase + "/api/chat", {
+  const res = await fetch(checkInHost().ollamaBase() + "/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: "gemma3:4b", stream: false,
       messages: [
-        { role: "system", content: S.THOROUGH_SYSTEM },
+        { role: "system", content: SL.THOROUGH_SYSTEM },
         { role: "user", content: user }
       ],
       options: { temperature: 0, num_predict: 48 }
@@ -815,30 +842,30 @@ async function judgeChatGlance(tab, sample) {
   });
   if (!res || res.status !== 200) return { decision: "leave", source: "error" };
   const payload = await res.json();
-  const verdict = S.parseModelVerdict(payload && payload.message && payload.message.content);
+  const verdict = SL.parseModelVerdict(payload && payload.message && payload.message.content);
   if (!verdict) return { decision: "leave", source: "error" };
-  return S.thoroughFromVerdict(tab.url || "", tab.title || "", verdict, 2);
+  return SL.thoroughFromVerdict(tab.url || "", tab.title || "", verdict, 2);
 }
 
 async function tickChatScreen() {
   try {
-    const prefs = await loadPrefs();
-    if (!W.chatCheckOn(prefs)) return;
-    if (!W.isActive(checkInWatch(), Date.now())) return;
+    const prefs = await checkInHost().loadPrefs();
+    if (!WL.chatCheckOn(prefs)) return;
+    if (!WL.isActive(checkInWatch(), Date.now())) return;
     // 1.9.2.0: chat glances only ran in sessions, and check-ins no longer
     // fire in sessions, so there is nothing to show (and no Gemma call).
-    if (W.checkInsPaused(checkInWatch(), Date.now())) return;
-    const data = await loadProfileData();
+    if (WL.checkInsPaused(checkInWatch(), Date.now())) return;
+    const data = await checkInHost().loadProfileData();
     let tabs = [];
     try { tabs = await browser.tabs.query({}); } catch (e) { return; }
     const now = Date.now();
     for (const tab of tabs) {
       try {
-        if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab)) continue;
+        if (!tab || !Number.isInteger(tab.id) || checkInIsPrivateTab(tab)) continue;
         const url = tab.url || "";
-        if (!data || S.allowReason(data, url) !== "ai chat") continue;
+        if (!data || SL.allowReason(data, url) !== "ai chat") continue;
         const rec = chatByTab.get(tab.id) || {};
-        const due = W.planChatScreen(rec, now, {
+        const due = WL.planChatScreen(rec, now, {
           enabled: true, session: true, minutes: prefs.aiChatCheckMinutes, verdict: null
         });
         if (due.action !== "screen") continue;
@@ -850,7 +877,7 @@ async function tickChatScreen() {
           }
         } catch (e) { text = tab.title || ""; }
         const verdict = await judgeChatGlance(tab, text);
-        if (!W.chatDrifted(verdict)) {
+        if (!WL.chatDrifted(verdict)) {
           chatByTab.set(tab.id, { since: now, showing: false, url });
           continue;
         }
@@ -873,7 +900,7 @@ async function tickChatScreen() {
 let checkTimer = null;
 let chatTimer = null;
 function syncCheckTimer(prefs) {
-  const on = W.checkInEnabled(prefs);
+  const on = WL.checkInEnabled(prefs);
   if (on && !checkTimer) checkTimer = setInterval(() => { tickCheckIn().catch(() => {}); }, 5000);
   if (on) {
     try { browser.alarms.create(CHECK_ALARM, { periodInMinutes: 1 }); } catch (e) { /* no alarms */ }
