@@ -37,6 +37,20 @@ test("check-ins and blocking do not reference moods", () => {
   }
 });
 
+test("breaks do not score Gamer when the moods module is absent", () => {
+  const src = read("autopilot.js");
+  assert.ok(!src.includes("MOOD.judgeSession"), "autopilot.js still scores Gamer");
+  assert.ok(!src.includes("MOOD.liveBeatBoo"), "autopilot.js still reads live Gamer beats");
+  assert.ok(!src.includes("gamerHistory"), "autopilot.js still writes Gamer history");
+});
+
+test("check-ins and blocking ignore future gamer overlay files", () => {
+  for (const file of ["bg-checkins.js", "bg-blocking.js"]) {
+    const src = read(file);
+    assert.ok(!/gamer-/i.test(src), file + " references a gamer overlay");
+  }
+});
+
 test("check-ins call injected host and blocking APIs, not background.js globals", () => {
   const src = read("bg-checkins.js");
   assert.match(src, /LumiCheckInHost/);

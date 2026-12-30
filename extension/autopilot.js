@@ -311,45 +311,19 @@ async function autopilotStatus(now) {
   if (live.onBreak) out.onBreak = { msLeft: Math.max(0, live.onBreak.endsAt - now), rest: live.onBreak.rest };
   out.moods = pr.eff;
   if (typeof moodsEnrichStatus === "function") await moodsEnrichStatus(out, now, pr, live);
-  else if (pr.eff.gamer && apState.session) {
-    const partial = live.onBreak ? [] : [{ rec: apRecord(live, now), plan: live.plan }];
-    const j = MOOD.judgeSession(apState.session.stretches.concat(partial), { live: true, workType: apState.session.workType });
-    const sr = j.stretches.length ? j.stretches[j.stretches.length - 1] : null;
-    const sessFp = apState.session.fp + (live.onBreak ? 0 : AP.scoreStretch(partial[0].rec, live.plan));
-    const hist = await apHistory();
-    const curBoo = !live.onBreak && MOOD.liveBeatBoo({ rec: partial[0].rec, plan: live.plan }, { workType: apState.session.workType });
-    out.gamer = { full: apGamerFull(now, pr), booNow: curBoo, combo: j.combo, bestCombo: j.bestCombo, last: j.last,
-                  stretch: sr ? { judgment: sr.judgment, combo: sr.combo } : null, fp: sessFp, best: MOOD.bestAt(hist, (now - apState.session.startedAt) / 60000, apState.session.workType),
-                  perfectBreaks: apState.session.breaks.filter(MOOD.isPerfectBreak).length };
-  }
   return out;
 }
 
 async function apHistory() {
   if (typeof moodsHistory === "function") return moodsHistory();
-  try { return (await browser.storage.local.get("gamerHistory")).gamerHistory || []; } catch (e) { return []; }
+  return [];
 }
-/* End of a period: build the end screens (Gamer, later Budget, then Stats) for the moods that are on. */
+/* End of a period: moods own the summary. Breaks only close the session record. */
 async function apFinishPeriod(now, pr) {
   const sess = apState.session;
   apState.session = null;
   if (typeof moodsFinishPeriod === "function") return moodsFinishPeriod(now, pr, sess, apState.fp);
-  if (!sess || !sess.stretches.length) return null;
-  const gFull = !sess.shortGamer;
-  let chain = MOOD.endChain(pr.eff);
-  if (!gFull && pr.eff.gamer) chain = [];   // short Gamer block: no end screen at all
-  const hist = await apHistory();
-  const summary = MOOD.summarize(Object.assign({}, sess, { workType: sess.workType || "screen", minutes: Math.round((now - sess.startedAt) / 60000), endedAt: now }), hist);
-  summary.chain = chain;
-  if (pr.eff.gamer) apState.fp.total += summary.bonus.fp + summary.bonus.extra;
-  if (gFull && (chain.length || (await loadPrefs()).rateFocus === true)) {
-    try { await browser.storage.local.set({ gamerHistory: MOOD.addHistory(hist, summary) }); } catch (e) { /* ignore */ }
-  }
-  try { await browser.storage.local.set({ lastPeriod: summary }); } catch (e) { /* ignore */ }
-  if (chain.length) {
-    try { await browser.tabs.create({ url: browser.runtime.getURL("period-done.html"), active: true }); } catch (e) { /* no tabs */ }
-  }
-  return summary;
+  return null;
 }
 
 function breaksSessionSnapshot(now) {
@@ -460,7 +434,10 @@ function apSerial(fn) {
   return run;
 }
 function autopilotMessage(msg) {
-  if (/^autopilot-(rate|export)/.test(msg.cmd)) return (typeof moodsMessageRatings === "function" ? moodsMessageRatings(msg) : autopilotMessageRatings(msg));
+  if (/^autopilot-(rate|export)/.test(msg.cmd)) {
+    if (typeof moodsMessageRatings === "function") return moodsMessageRatings(msg);
+    return { ok: false };
+  }
   if (msg.cmd === "autopilot-status") return autopilotStatus();
   if (msg.cmd === "autopilot-take-break") return autopilotTakeBreak();
   if (msg.cmd === "autopilot-break-early") return autopilotBreakEarly();
@@ -468,7 +445,7 @@ function autopilotMessage(msg) {
   if (msg.cmd === "autopilot-end-break") return autopilotEndBreakNow();
   if (msg.cmd === "autopilot-period") return (async () => {
     if (typeof moodsLastPeriod === "function") return moodsLastPeriod();
-    try { return (await browser.storage.local.get("lastPeriod")).lastPeriod || null; } catch (e) { return null; }
+    return null;
   })();
   if (msg.cmd === "autopilot-break-audio") return apSerial(async () => {
     const prefs = Object.assign({}, await loadPrefs(), { breakAudio: msg.value === "mute" ? "mute" : "off" });
@@ -525,24 +502,3 @@ function autopilotSetWorkType(t) { apNextWorkType = t; }
 async function autopilotMoodsEffective() { return MOOD.effective(await loadPrefs()); }
 /* "Ready to start?" asks for the plan before the session exists. */
 async function autopilotPlanPreview() { try { apPrefsCache = await apPrefs(); return apPlan(Date.now()); } catch (e) { return null; } }
-
-/* Focus ratings and export. */
-async function autopilotMessageRatings(msg) {
-  if (msg.cmd === "autopilot-rate-get") {
-    const p = await loadPrefs();
-    return { on: p.rateFocus === true };
-  }
-  if (msg.cmd === "autopilot-rate-set") {
-    const p = Object.assign({}, await loadPrefs(), { rateFocus: msg.on === true });
-    await savePrefs(p); return { on: p.rateFocus };
-  }
-  if (msg.cmd === "autopilot-rate") return (async () => {
-    const hist = await apHistory();
-    let at = Number(msg.at) || 0;
-    if (!at) { try { at = ((await browser.storage.local.get("lastPeriod")).lastPeriod || {}).at || 0; } catch (e) { at = 0; } }
-    await browser.storage.local.set({ gamerHistory: MOOD.rateSession(hist, at, msg.rating) });
-    return { ok: true };
-  })();
-  if (msg.cmd === "autopilot-export") return { history: await apHistory() };
-  return undefined;
-}
