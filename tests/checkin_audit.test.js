@@ -29,7 +29,7 @@ function boot(opts) {
   const logs = [];
   let exposed = null;
   let onRemoved = null;
-  const api = { store, updated, removed, known, messages, logs, exposed: null, onRemoved: null };
+  const api = { store, updated, removed, known, messages, logs, exposed: null, onRemoved: null, idleState: "active" };
   const browser = {
     runtime: {
       getURL: (p) => "moz-extension://lumi/" + String(p).replace(/^\//, ""),
@@ -40,6 +40,7 @@ function boot(opts) {
           postMessage(msg) {
             if (msg && msg.type === "logDecision") logs.push(msg.args);
             /* 2.0.1+: Yes on a check-in saves the profile, which waits for the host's answer. */
+            if (opts.hostSilent) return;
             if (msg && msg.type === "profile" && host) host({ type: "profileResult", rid: msg.rid, result: { ok: true } });
           },
           onMessage: { addListener(fn) { host = fn; } },
@@ -84,7 +85,12 @@ function boot(opts) {
         updated.push({ id, info });
         return Object.assign({}, t);
       },
-      create: async () => ({ id: 91 }),
+      create: async (info) => {
+        const id = 90 + known.size + 1;
+        const tab = { id, url: (info && info.url) || "", title: "", windowId: 1, active: !info || info.active !== false };
+        known.set(id, tab);
+        return Object.assign({}, tab);
+      },
       executeScript: async () => { throw new Error("no script"); },
       onCreated: { addListener() {} },
       onUpdated: { addListener() {} },
@@ -96,7 +102,12 @@ function boot(opts) {
     commands: { onCommand: { addListener() {} } },
     browserAction: { setIcon() {}, setTitle() {}, setBadgeText() {}, setBadgeBackgroundColor() {}, getTitle: async () => "" },
     sessions: { MAX_SESSION_RESULTS: 25, getRecentlyClosed: async () => [], restore: async () => ({}) },
-    permissions: { contains: async () => false }
+    permissions: { contains: async () => false },
+    idle: {
+      setDetectionInterval() {},
+      queryState: async () => api.idleState || "active",
+      onStateChanged: { addListener() {} }
+    }
   };
   const sandbox = {
     console: { log() {}, error() {}, warn() {}, info() {} },
@@ -442,9 +453,11 @@ test("idle pauses check-ins and a long idle starts the stay over", async () => {
                            askedAt: now - 25000, askedPage: "https://comic.test/stay",
                            verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000 });
   b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  b.idleState = "idle";
   await b.exposed.noteIdleState("idle");
   await b.exposed.tickCheckIn();
   assert.strictEqual(wentTo(b, 3), undefined, "no prompt while the computer is idle");
+  b.idleState = "active";
   await b.exposed.noteIdleState("active");
   await b.exposed.tickCheckIn();
   assert.match(String(wentTo(b, 3) || ""), /checkin\.html/, "the due prompt shows after a short idle");
@@ -498,6 +511,7 @@ test("idle while a check-in is due spends no strike", async () => {
   b.store["checkin:3"] = { url: "https://comic.test/stay", title: "Stay" };
   b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
                            since: now - 20 * 60000, shownAt: now - 6 * 60000, answered: "", lastSeen: now });
+  b.idleState = "idle";
   await b.exposed.noteIdleState("idle");
   await b.exposed.tickCheckIn();
   assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
@@ -535,6 +549,96 @@ test("a clock that jumps backward does not hide a due check-in forever", async (
                            verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000 });
   await b.exposed.tickCheckIn();
   assert.match(String(wentTo(b, 3) || ""), /checkin\.html/);
+});
+
+test("Yes returns the tab before a silent native host answers", async () => {
+  const b = boot({ hostSilent: true });
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1, active: true });
+  b.store["checkin:4"] = { url: "https://comic.test/1", title: "Comic" };
+  const started = Date.now();
+  send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 4 } });
+  while (Date.now() - started < 400 && wentTo(b, 4) !== "https://comic.test/1") {
+    await new Promise(r => setTimeout(r, 10));
+  }
+  assert.ok(Date.now() - started < 400, "Yes must return the tab before the host answers");
+  assert.strictEqual(wentTo(b, 4), "https://comic.test/1");
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
+});
+
+test("the strike limit keeps the quiet interrupt instead of returning to the page", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store.prefs.strikeLimit = 1;
+  b.store.checkinStrikes = { count: 1, session: 0 };
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1, active: true });
+  b.store["checkin:4"] = { url: "https://comic.test/1", title: "Comic" };
+  const no = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
+  assert.strictEqual(no.ok, true, JSON.stringify(no));
+  assert.match(String(b.known.get(4).url || ""), /message\.html/, "the interrupt stays on the tab");
+  assert.ok(b.known.get(4), "the tab is not closed by returning to the blocked page");
+  assert.strictEqual(b.store.watch.active, true);
+
+  const ignored = boot({
+    store: { prefs: { level: "thorough", checkInOn: true, checkInMinutes: 10, followUpMinutes: 5, strikeLimit: 1, defaultMinutes: 15 } }
+  });
+  await settle(ignored);
+  await send(ignored, { cmd: "popup-status" });
+  ignored.store.checkinStrikes = { count: 1, session: 0 };
+  const now = Date.now();
+  ignored.known.set(6, { id: 6, active: true, url: CHECKIN + "6", title: "Check-in", windowId: 1 });
+  ignored.store["checkin:6"] = { url: "https://comic.test/stay", title: "Stay" };
+  ignored.exposed.seedDwell(6, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                                 since: now - 20 * 60000, shownAt: now - 6 * 60000, answered: "", lastSeen: now });
+  await ignored.exposed.tickCheckIn();
+  assert.match(String(ignored.known.get(6).url || ""), /message\.html/, "an ignored prompt at the limit keeps the interrupt");
+  assert.strictEqual(ignored.store.watch.active, true);
+});
+
+test("a reload reopens a check-in whose extension tab was closed", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store.checkinStrikes = { count: 1, session: 0 };
+  b.store["checkin:3"] = { url: "https://comic.test/stay", title: "Stay" };
+  await b.exposed.tickCheckIn();
+  const open = [...b.known.values()].find(t => /checkin\.html/.test(t.url || ""));
+  assert.ok(open, "the pending prompt is shown again after the tab is gone");
+  const key = "checkin:" + open.id;
+  assert.strictEqual(b.store[key] && b.store[key].url, "https://comic.test/stay");
+  assert.strictEqual(b.store.checkinStrikes.count, 1, "recovery does not spend or clear strikes");
+  const yes = await send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: open.id } });
+  assert.strictEqual(yes.ok, true, JSON.stringify(yes));
+  assert.strictEqual(wentTo(b, open.id), "https://comic.test/stay");
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+});
+
+test("idle queryState blocks a new prompt and an unanswered strike", async () => {
+  const now = Date.now();
+  const b = boot({
+    store: { prefs: { level: "thorough", checkInOn: true, checkInMinutes: 10, followUpMinutes: 5, strikeLimit: 2, defaultMinutes: 15 } }
+  });
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.idleState = "idle";
+  b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 11 * 60000, lastSeen: now, shownAt: 0, answered: "",
+                           askedAt: now - 25000, askedPage: "https://comic.test/stay",
+                           verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000 });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(wentTo(b, 3), undefined, "a due prompt does not open while idle");
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
+
+  b.known.set(5, { id: 5, active: true, url: CHECKIN + "5", title: "Check-in", windowId: 1 });
+  b.store["checkin:5"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.exposed.seedDwell(5, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 20 * 60000, shownAt: now - 6 * 60000, answered: "", lastSeen: now });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0, "silence while idle is not a strike");
+  assert.strictEqual(b.known.get(5).url, CHECKIN + "5");
 });
 
 test("a watch that ended while the browser was closed is cleared on the next wake", async () => {
