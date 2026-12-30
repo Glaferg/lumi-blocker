@@ -243,7 +243,6 @@ async function lumiEmitAsync(name, payload) {
   }
   lumiEmit(name, payload);
 }
-const SETTINGS_KEY = "settings";
 const APPROVALS_KEY = "approvals";
 /* Lumi's Ed25519 public key. Only Lumi holds the private key; it is not on this Mac. */
 const LUMI_PUBKEY_B64 = "BwpNOy0m3yXqxLZ1OzbNqzPV7dV2A+78B08QDuI7iR8=";
@@ -554,7 +553,6 @@ async function vacationCloseDistractions() {
 }
 /* Toolbar: "Resting", "Watching", or "Watching — going wonderfully". */
 let toolbarTimer = null;
-let prefsCache = { defaultMinutes: W.DEFAULT_MINUTES, level: "balanced", approvalMode: "wait" };
 let embedFailed = false, embedReady = false, embedError = "", embedStage = "", embedLoading = null, extractor = null;
 const embedCache = new Map();
 let profileData = null;
@@ -590,66 +588,16 @@ function updateToolbar() {
                               Math.min(Math.max(250, when - Date.now() + 250), 2147483000));
   }
 }
-function clampStoredMinutes(raw, max) {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(max, Math.round(n));
-}
-async function loadPrefs() {
-  const r = await browser.storage.local.get("prefs");
-  const p = r.prefs || {};
-  prefsCache = {
-    defaultMinutes: W.normalizeDefaultMinutes(p.defaultMinutes == null ? W.DEFAULT_MINUTES : p.defaultMinutes),
-    level: p.level === "light" || p.level === "thorough" ? p.level : "balanced",
-    approvalMode: p.approvalMode === "lumi" ? "lumi" : "wait",
-    lumiOpinionOn: p.lumiOpinionOn !== false,
-    blockingStrictness: p.blockingStrictness === "gentle" ? "gentle" : "close",
-    /* 2.1.9: "When I open a distracting tab". Separate from Blocking strictness. */
-    distractingTabAction: (p.distractingTabAction === "soft" || p.blockingStrictness === "soft") ? "soft" : "close",
-    /* 2.1.0: Beta Test Mode and Shadow mode left Settings, so they stay off after an upgrade. */
-    betaTest: false,
-    betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
-    checkInOn: p.checkInOn === true || (p.checkInOn !== false && Number(p.checkInMinutes) > 0),
-    checkBeforeVisit: p.checkBeforeVisit !== false,
-    coverPauseSeconds: W.clampCoverSeconds(p.coverPauseSeconds == null ? W.COVER_DEFAULT_SECONDS : p.coverPauseSeconds),
-    checkInMinutes: clampStoredMinutes(p.checkInMinutes, 240),
-    followUpMinutes: clampStoredMinutes(p.followUpMinutes, 240),
-    strikeLimit: W.strikeLimitOf(p),
-    aiChatCheckOn: p.aiChatCheckOn !== false,
-    aiChatCheckMinutes: W.clampChatMinutes(p.aiChatCheckMinutes == null ? W.AI_CHAT_DEFAULT_MINUTES : p.aiChatCheckMinutes),
-    searchResultsCheckOn: p.searchResultsCheckOn !== false,
-    shadowMode: false,
-    timerDoneInterrupt: p.timerDoneInterrupt === true,
-    cacheDistractions: p.cacheDistractions === true,
-    logVacation: p.logVacation === true,
-    /* Autopilot (preview): break suggestions during long blocks. Off unless chosen. */
-    autopilotMode: p.autopilotMode === "quiet" || p.autopilotMode === "loud" ? p.autopilotMode : "off",
-    autopilotDrift: p.autopilotDrift === "short" || p.autopilotDrift === "long" ? p.autopilotDrift : "medium",
-    /* Moods replace the old planned "Hardc0re Gamer Vibes" / "Show Session Statistics" checkboxes (moved once here). */
-    moods: globalThis.LumiMoods ? LumiMoods.cleanMoods(p) : p.moods,
-    breakAudio: p.breakAudio === "mute" ? "mute" : "off",
-    breakStyle: p.breakStyle === "rhythm" ? "rhythm" : "autopilot",
-    rhythmWork: Number.isFinite(Number(p.rhythmWork)) && p.rhythmWork >= 10 && p.rhythmWork <= 120 ? Number(p.rhythmWork) : 50,
-    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 1 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
-    lastWorkType: ["screen", "mixed", "paper"].includes(p.lastWorkType) ? p.lastWorkType : "screen",
-    gamerMinMinutes: Number.isFinite(Number(p.gamerMinMinutes)) && Number(p.gamerMinMinutes) >= 5 && Number(p.gamerMinMinutes) <= 180 ? Number(p.gamerMinMinutes) : 20,
-    /* "Rate my focus after sessions": off unless chosen; a personal test build may default it on. */
-    rateFocus: typeof p.rateFocus === "boolean" ? p.rateFocus
-      : !!(globalThis.LUMI_BUILD_DEFAULTS && globalThis.LUMI_BUILD_DEFAULTS.rateFocus)
-  };
-  if (p.breakStyle === "self") {
-    prefsCache.breakStyle = "autopilot";
-    if (prefsCache.autopilotMode === "off") prefsCache.autopilotMode = "quiet";
-    try { await browser.storage.local.set({ prefs: Object.assign({}, p, { breakStyle: "autopilot", autopilotMode: prefsCache.autopilotMode }) }); } catch (e) { /* ignore */ }
-  }
-  if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
-  return prefsCache;
-}
-async function savePrefs(p) {
-  prefsCache = p;
-  if (profileData) profileData.searchResultsCheckOn = p.searchResultsCheckOn !== false;
-  await browser.storage.local.set({ prefs: p });
-  if (p.level === "light") stopEmbed();
+if (globalThis.LumiPrefs && typeof LumiPrefs.setHooks === "function") {
+  LumiPrefs.setHooks({
+    afterLoad: function (prefs) {
+      if (profileData) profileData.searchResultsCheckOn = prefs.searchResultsCheckOn;
+    },
+    afterSave: function (prefs) {
+      if (profileData) profileData.searchResultsCheckOn = prefs.searchResultsCheckOn !== false;
+      if (prefs.level === "light") stopEmbed();
+    }
+  });
 }
 async function loadProfile() {
   if (learnedCache) return learnedCache;
@@ -1889,17 +1837,6 @@ function checkPreSessionTab(tabId) {
 }
 
 /* ---------- settings + Lumi approvals ---------- */
-async function loadSettings() {
-  const s = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || null;
-  if (!s || !Array.isArray(s.exceptions)) return s;
-  const nextEx = W.dropWholeSearchExceptions(cleanedExceptions(s.exceptions));
-  if (nextEx === s.exceptions) return s;
-  const next = Object.assign({}, s, { exceptions: nextEx });
-  await saveSettings(next);
-  return next;
-}
-async function saveSettings(s) { await browser.storage.local.set({ [SETTINGS_KEY]: s }); }
-
 function b64bytes(s) {
   const bin = atob(String(s).replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, ""));
   const u = new Uint8Array(bin.length);

@@ -9,7 +9,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "extension/manifest.
 
 test("background modules load as plain scripts, with background.js last", () => {
   const scripts = manifest.background.scripts;
-  for (const name of ["bg-bus.js", "bg-blocking.js", "bg-checkins.js", "autopilot.js", "bg-moods.js", "background.js"]) {
+  for (const name of ["bg-bus.js", "bg-prefs.js", "bg-blocking.js", "bg-checkins.js", "autopilot.js", "bg-moods.js", "background.js"]) {
     assert.ok(scripts.includes(name), name);
     assert.ok(fs.existsSync(path.join(ROOT, "extension", name)), name);
   }
