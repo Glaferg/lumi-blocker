@@ -2432,6 +2432,7 @@ browser.alarms.onAlarm.addListener(al => {
   if (al.name === WATCH_ALARM) expireIfDue();
   if (al.name === VACATION_ALARM) settleVacation().catch(() => {});
   if (al.name === CHECK_ALARM) {
+    expireIfDue().catch(() => {});
     loadPrefs().then(prefs => { syncCheckTimer(prefs); return tickCheckIn(); }).catch(() => {});
   }
 });
@@ -3482,7 +3483,7 @@ browser.tabs.onRemoved.addListener(id => {
   preSession.delete(id);
   startTabs.delete(id);
   preSessionQueue.forget(id);
-  clearCheckIn(id);
+  stashOrphanCheckIn(id);
 });
 
 const dwellByTab = new Map();
@@ -3500,6 +3501,79 @@ function dwellSnapshot() {
 }
 async function saveDwellStore() {
   try { await browser.storage.local.set({ [DWELL_KEY]: dwellSnapshot() }); } catch (e) { /* ignore */ }
+}
+function clampDwellClock(d, now) {
+  if (!d) return d;
+  for (const k of ["since", "lastSeen", "shownAt", "followSince", "askedAt", "verdictAt"]) {
+    if (d[k] > now) d[k] = now;
+  }
+  return d;
+}
+async function stashOrphanCheckIn(id) {
+  try {
+    const key = "checkin:" + id;
+    const saved = (await browser.storage.local.get(key))[key];
+    const dwell = dwellByTab.get(id) || null;
+    if ((saved && saved.url) || (dwell && dwell.shownAt && !dwell.answered)) {
+      const bag = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || [];
+      bag.push({ url: (saved && saved.url) || (dwell && dwell.url) || "", title: (saved && saved.title) || (dwell && dwell.title) || "", dwell, at: Date.now() });
+      await browser.storage.local.set({ checkinOrphans: bag.slice(-20) });
+    }
+  } catch (e) { /* ignore */ }
+  await clearCheckIn(id);
+}
+async function reassociateCheckIns(tabs) {
+  const now = Date.now();
+  let orphans = [];
+  try { orphans = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || []; } catch (e) { orphans = []; }
+  const liveIds = new Set((tabs || []).map(t => t && t.id).filter(id => Number.isInteger(id)));
+  for (const [id, d] of [...dwellByTab.entries()]) {
+    if (!liveIds.has(id)) {
+      const match = (tabs || []).find(t => t && d && d.url && (t.url === d.url || (isCheckInPage(t.url || "") && String(t.url).indexOf("tab=" + id) >= 0)));
+      if (match) {
+        dwellByTab.delete(id);
+        dwellByTab.set(match.id, clampDwellClock(d, now));
+      }
+    } else clampDwellClock(d, now);
+  }
+  for (const tab of tabs || []) {
+    if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
+    const key = "checkin:" + tab.id;
+    let saved = (await browser.storage.local.get(key))[key];
+    if (!saved || !saved.url) {
+      let oldId = "";
+      try { oldId = new URL(tab.url).searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
+      if (oldId && oldId !== String(tab.id)) {
+        saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId];
+        if (saved && saved.url) {
+          await browser.storage.local.set({ [key]: saved });
+          try { await browser.storage.local.remove("checkin:" + oldId); } catch (e) { /* gone */ }
+          const oldDwell = dwellByTab.get(Number(oldId));
+          if (oldDwell) { dwellByTab.delete(Number(oldId)); dwellByTab.set(tab.id, clampDwellClock(oldDwell, now)); }
+        }
+      }
+    }
+    if ((!saved || !saved.url) && orphans.length) {
+      const hit = orphans.shift();
+      if (hit && hit.url) {
+        await browser.storage.local.set({ [key]: { url: hit.url, title: hit.title || "" } });
+        if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(hit.dwell, now));
+        try { await browser.tabs.update(tab.id, { url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id }); } catch (e) { /* gone */ }
+      }
+    }
+  }
+  for (const tab of tabs || []) {
+    if (!tab || !Number.isInteger(tab.id) || isCheckInPage(tab.url || "")) continue;
+    const idx = orphans.findIndex(o => o && o.url && o.url === tab.url);
+    if (idx < 0) continue;
+    const hit = orphans.splice(idx, 1)[0];
+    if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(Object.assign({}, hit.dwell, { shownAt: hit.dwell.shownAt || now, answered: "" }), now));
+    await showCheckIn(tab, hit.url, hit.title || tab.title || "");
+  }
+  const openCheckIn = (tabs || []).some(t => t && isCheckInPage(t.url || ""));
+  if (!openCheckIn) orphans = orphans.filter(o => o && (tabs || []).some(t => t && t.url === o.url));
+  try { await browser.storage.local.set({ checkinOrphans: orphans }); } catch (e) { /* ignore */ }
+  await saveDwellStore();
 }
 async function restoreDwellStore() {
   dwellRestored = true;
@@ -3703,11 +3777,20 @@ async function answerCheckIn(tab, answer) {
   if (!isCheckInPage(live.url || "")) return { ok: false };
   if (typeof autopilotNoteCheckin === "function") { try { autopilotNoteCheckin(answer === "yes"); } catch (e) { /* ignore */ } }
   const key = "checkin:" + tab.id;
-  const saved = (await browser.storage.local.get(key))[key] || {};
+  let saved = (await browser.storage.local.get(key))[key] || {};
+  if (!saved.url) {
+    let oldId = "";
+    try { oldId = new URL(live.url || "").searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
+    if (oldId) saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId] || {};
+  }
   if (!saved.url) return { ok: false };   // a second click, or a stale page, spends nothing
   const d = dwellByTab.get(tab.id) || {};
   const back = safeReturnUrl(saved.url || "");
   try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  try {
+    const oldId = new URL(live.url || "").searchParams.get("tab");
+    if (oldId && oldId !== String(tab.id)) await browser.storage.local.remove("checkin:" + oldId);
+  } catch (e) { /* gone */ }
   if (!back) return { ok: false };
   if (d.chat) {
     const rec = chatByTab.get(tab.id) || {};
@@ -3889,6 +3972,7 @@ async function tickCheckInOnce() {
   const active = await activeTab();
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  await reassociateCheckIns(tabs);
   const seen = new Set();
   const now = Date.now();
   for (const tab of tabs) {

@@ -51,7 +51,11 @@ function boot(opts) {
     },
     storage: {
       local: {
-        get: async (key) => (typeof key === "string" ? { [key]: store[key] } : {}),
+        get: async (key) => {
+          if (typeof key === "string") return { [key]: store[key] };
+          if (key == null) return Object.assign({}, store);
+          return {};
+        },
         set: async (obj) => { Object.assign(store, obj); },
         remove: async (keys) => {
           const list = typeof keys === "string" ? [keys] : (Array.isArray(keys) ? keys : []);
@@ -317,6 +321,7 @@ test("closing the check-in tab drops its saved page", async () => {
   b.known.set(5, { id: 5, url: CHECKIN + "5", windowId: 1 });
   b.store["checkin:5"] = { url: "https://comic.test/x", title: "X" };
   await b.removeTab(5);
+  await new Promise(r => setTimeout(r, 20));
   assert.strictEqual(b.store["checkin:5"], undefined);
 });
 
@@ -497,6 +502,39 @@ test("idle while a check-in is due spends no strike", async () => {
   await b.exposed.tickCheckIn();
   assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
   assert.strictEqual(b.known.get(3).url, CHECKIN + "3", "the prompt stays up while idle");
+});
+
+test("a restored check-in finds its prompt after the tab id changes", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.known.set(3, { id: 3, active: true, url: CHECKIN + "3", title: "Check-in", windowId: 1 });
+  b.store["checkin:3"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: Date.now() - 60000, shownAt: Date.now(), answered: "", lastSeen: Date.now() });
+  b.known.delete(3);
+  await b.removeTab(3);
+  await new Promise(r => setTimeout(r, 20));
+  b.known.set(9, { id: 9, active: true, url: CHECKIN + "3", title: "Check-in", windowId: 1 });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(b.store["checkin:9"] && b.store["checkin:9"].url, "https://comic.test/stay");
+  const yes = await send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 9 } });
+  assert.strictEqual(yes.ok, true, JSON.stringify(yes));
+  assert.strictEqual(wentTo(b, 9), "https://comic.test/stay");
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
+});
+
+test("a clock that jumps backward does not hide a due check-in forever", async () => {
+  const now = Date.now();
+  const b = boot();
+  await settle(b);
+  b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 11 * 60000, lastSeen: now + 60 * 60000, shownAt: 0, answered: "",
+                           askedAt: now - 25000, askedPage: "https://comic.test/stay",
+                           verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000 });
+  await b.exposed.tickCheckIn();
+  assert.match(String(wentTo(b, 3) || ""), /checkin\.html/);
 });
 
 test("a watch that ended while the browser was closed is cleared on the next wake", async () => {
