@@ -45,6 +45,6 @@ test("ready: the screen has the three choices and a Start button, in the palette
   for (const t of ["Ready to start?", "Mostly on screen", "Screen and paper", "Mostly paper or offline", ">Start<"]) assert.ok(html.includes(t), t);
   const css = fs.readFileSync(path.join(__dirname, "../extension/ready.css"), "utf8").toLowerCase();
   for (const c of new Set(css.match(/#[0-9a-f]{3,8}\b/g))) assert.ok(["#1e222a", "#e5e9f0", "#a3be8c", "#6a8caf"].includes(c), c);
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /e\.gamer \|\| e\.budget\) && !e\.zen/, "only Gamer or Budget, never Zen");
 });

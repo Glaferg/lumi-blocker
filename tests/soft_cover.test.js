@@ -61,7 +61,7 @@ function bootEnv(opts) {
     browser, __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-prefs.js", "bg-blocking.js", "bg-checkins.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   return { store, updated, removed, created, scripts, messages, known, get exposed() { return exposed; } };

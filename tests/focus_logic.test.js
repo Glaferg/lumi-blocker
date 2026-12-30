@@ -516,7 +516,7 @@ test("a coding reference and a dataset stay open when the model mislabels them",
     decision: "uncertain", category: "AI character chat or generator", similar: true, confidence: 0.8, needText: true
   });
   assert.strictEqual(kaggleTitle.decision, "close");
-  const bg = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /keepTitleClose\(r\);[\s\S]{0,120}soften\(r, startUrl, title, patterns, null\)/);
   assert.match(bg, /hasTechnicalReference\(url, title, words, r\.category\)/);
   assert.match(bg, /failedOpen/);
@@ -807,7 +807,7 @@ test("commands, context menu, and options are declared for Firefox", () => {
   assert.strictEqual(manifest.commands["not-a-distraction"].description, "Not a distraction");
   assert.strictEqual(manifest.commands["not-a-distraction"].suggested_key.default, "Ctrl+Alt+S");
   assert.strictEqual(manifest.commands["not-a-distraction"].suggested_key.mac, "MacCtrl+Alt+S");
-  const bg = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /Help me focus/);
   assert.match(bg, /Mark as distracting/);
   assert.match(bg, /OK, blocking!/);
@@ -842,7 +842,7 @@ test("commands, context menu, and options are declared for Firefox", () => {
   assert.match(options, /Lumi's Opinion/);
   assert.match(options, /Install Thorough Mode/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/message.js"), "utf8"), /sameTab:\s*true/);
-  assert.match(fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8"), /tabs\.update\(opts\.tabId/);
+  assert.match(require("./bg-source").backgroundSource(), /tabs\.update\(opts\.tabId/);
   assert.match(bg, /OPEN_TAB_WAIT_MS = 90000/);
   assert.match(bg, /mode === "none" \? OPEN_TAB_WAIT_MS : coverBudgetMs\(\)/);
   assert.match(fs.readFileSync(path.join(ROOT, "extension/icons/lumi-dashed.svg"), "utf8"), /#616E88/);

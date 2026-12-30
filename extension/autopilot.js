@@ -137,8 +137,14 @@ function apCloseStretch(now) {
 
 /* A long block: at least one full work + rest cycle left when the session started. */
 /* Planned block length in minutes; null when it isn't known up front (runs to the 12 h cap). */
+function apWatch() {
+  try {
+    if (globalThis.LumiBlocking && typeof LumiBlocking.watch === "function") return LumiBlocking.watch();
+  } catch (e) { /* glue tests stub watchCache */ }
+  return typeof watchCache !== "undefined" ? watchCache : null;
+}
 function apPlannedMin() {
-  const st = watchCache;
+  const st = apWatch();
   if (!st || !st.endsAt) return null;
   const len = (st.endsAt - (st.startedAt || Date.now())) / 60000;
   return len >= 719 ? null : len;
@@ -148,11 +154,11 @@ function apGamerFull(now, pr) {
   const x = (pr || apPrefsCache || {}).gamerMin || 20;
   const len = apPlannedMin();
   if (len !== null) return len >= x;
-  const st = watchCache;
+  const st = apWatch();
   return !!st && (now - (st.startedAt || now)) / 60000 >= x;
 }
 function apLongBlock(now) {
-  const st = watchCache;
+  const st = apWatch();
   if (!W.isActive(st, now)) return false;
   const plan = apPlan(now);
   return (st.endsAt - (st.startedAt || now)) >= (plan.work + plan.rest) * 60000;
@@ -164,7 +170,7 @@ async function autopilotTick(now) {
   await apLoad();
   if (pr.mode === "off") { if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; apState.session = null; await apSave(); apIcon(); } return { mode: "off" }; }
   if (!apState.profile) apState.profile = AP.newProfile(AP.startRhythm(pr.drift));
-  const active = W.isActive(watchCache, now);
+  const active = W.isActive(apWatch(), now);
   const gamerShortOk = active && pr.eff.gamer;   // short blocks with Gamer on still earn fp and judgments
   if (!active || !(apLongBlock(now) || gamerShortOk)) {
     if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; await apFinishPeriod(now, pr); await apSave(); apIcon(); }
@@ -254,6 +260,7 @@ async function autopilotTakeBreak(now) {
   await apSave(); apIcon();
   await apMuteForBreak();
   await apFocusWindow();
+  try { if (globalThis.LumiBus) LumiBus.emit("break-started", { at: now }); } catch (e) { /* ignore */ }
   return autopilotStatus(now);
 }
 async function apEndBreak(now) {
@@ -274,6 +281,7 @@ async function apEndBreak(now) {
   apState.live.fp = fp;
   apState.live.lastBreak = { fp: br.fp, real: br.real, perfect, at: now };
   apIcon();
+  try { if (globalThis.LumiBus) LumiBus.emit("break-ended", { at: now, perfect: perfect }); } catch (e) { /* ignore */ }
 }
 async function autopilotSkip(now) {
   now = now || Date.now();
@@ -302,46 +310,37 @@ async function autopilotStatus(now) {
   out.lastBreak = live.lastBreak || null;
   if (live.onBreak) out.onBreak = { msLeft: Math.max(0, live.onBreak.endsAt - now), rest: live.onBreak.rest };
   out.moods = pr.eff;
-  if (pr.eff.gamer && apState.session) {
-    const partial = live.onBreak ? [] : [{ rec: apRecord(live, now), plan: live.plan }];
-    const j = MOOD.judgeSession(apState.session.stretches.concat(partial), { live: true, workType: apState.session.workType });
-    const sr = j.stretches.length ? j.stretches[j.stretches.length - 1] : null;
-    const sessFp = apState.session.fp + (live.onBreak ? 0 : AP.scoreStretch(partial[0].rec, live.plan));
-    const hist = await apHistory();
-    const curBoo = !live.onBreak && MOOD.liveBeatBoo({ rec: partial[0].rec, plan: live.plan }, { workType: apState.session.workType });
-    out.gamer = { full: apGamerFull(now, pr), booNow: curBoo, combo: j.combo, bestCombo: j.bestCombo, last: j.last,
-                  stretch: sr ? { judgment: sr.judgment, combo: sr.combo } : null, fp: sessFp, best: MOOD.bestAt(hist, (now - apState.session.startedAt) / 60000, apState.session.workType),
-                  perfectBreaks: apState.session.breaks.filter(MOOD.isPerfectBreak).length };
-  }
+  if (typeof moodsEnrichStatus === "function") await moodsEnrichStatus(out, now, pr, live);
   return out;
 }
 
 async function apHistory() {
-  try { return (await browser.storage.local.get("gamerHistory")).gamerHistory || []; } catch (e) { return []; }
+  if (typeof moodsHistory === "function") return moodsHistory();
+  return [];
 }
-/* End of a period: build the end screens (Gamer, later Budget, then Stats) for the moods that are on. */
+/* End of a period: moods own the summary. Breaks only close the session record. */
 async function apFinishPeriod(now, pr) {
   const sess = apState.session;
   apState.session = null;
-  if (!sess || !sess.stretches.length) return null;
-  const gFull = !sess.shortGamer;
-  let chain = MOOD.endChain(pr.eff);
-  if (!gFull && pr.eff.gamer) chain = [];   // short Gamer block: no end screen at all
-  const hist = await apHistory();
-  const summary = MOOD.summarize(Object.assign({}, sess, { workType: sess.workType || "screen", minutes: Math.round((now - sess.startedAt) / 60000), endedAt: now }), hist);
-  summary.chain = chain;
-  if (pr.eff.gamer) apState.fp.total += summary.bonus.fp + summary.bonus.extra;
-  if (gFull && (chain.length || (await loadPrefs()).rateFocus === true)) {
-    try { await browser.storage.local.set({ gamerHistory: MOOD.addHistory(hist, summary) }); } catch (e) { /* ignore */ }
-  }
-  try { await browser.storage.local.set({ lastPeriod: summary }); } catch (e) { /* ignore */ }
-  if (chain.length) {
-    try { await browser.tabs.create({ url: browser.runtime.getURL("period-done.html"), active: true }); } catch (e) { /* no tabs */ }
-  }
-  return summary;
+  if (typeof moodsFinishPeriod === "function") return moodsFinishPeriod(now, pr, sess, apState.fp);
+  return null;
 }
 
-/* Hooks called from background.js */
+function breaksSessionSnapshot(now) {
+  now = now || Date.now();
+  const live = apState && apState.live;
+  return {
+    session: apState && apState.session,
+    gamerFull: apGamerFull(now, apPrefsCache),
+    partial: live && !live.onBreak ? [{ rec: apRecord(live, now), plan: live.plan }] : []
+  };
+}
+globalThis.LumiBreaks = {
+  sessionSnapshot: breaksSessionSnapshot,
+  live: function () { return apState && apState.live; }
+};
+
+/* Hooks kept for glue tests; production notices arrive on LumiBus. */
 function autopilotNoteAttempt(n) {
   if (!apState || !apState.live || apState.live.onBreak) return;
   const m = Math.round(apMin(apState.live, Date.now()));
@@ -407,6 +406,15 @@ function apOnIdle(state) {
 }
 
 try {
+  if (globalThis.LumiBus && typeof LumiBus.on === "function") {
+    LumiBus.on("distraction-closed", function (p) { autopilotNoteAttempt(p && p.count); });
+    LumiBus.on("self-report", function () { autopilotNoteSelfReport(); });
+    LumiBus.on("checkin-answered", function (p) { autopilotNoteCheckin(p && p.focused); });
+    LumiBus.on("session-ended", function (p) { autopilotTick(p && p.now).catch(function () {}); });
+    LumiBus.on("beat-tick", function (p) { autopilotTick(p && p.now).catch(function () {}); });
+  }
+} catch (e) { /* bus optional in partial boots */ }
+try {
   if (browser.idle) {
     browser.idle.setDetectionInterval(AP_IDLE_SECONDS);
     browser.idle.onStateChanged.addListener(apOnIdle);
@@ -426,14 +434,18 @@ function apSerial(fn) {
   return run;
 }
 function autopilotMessage(msg) {
-  if (/^autopilot-(rate|export)/.test(msg.cmd)) return autopilotMessageRatings(msg);
+  if (/^autopilot-(rate|export)/.test(msg.cmd)) {
+    if (typeof moodsMessageRatings === "function") return moodsMessageRatings(msg);
+    return { ok: false };
+  }
   if (msg.cmd === "autopilot-status") return autopilotStatus();
   if (msg.cmd === "autopilot-take-break") return autopilotTakeBreak();
   if (msg.cmd === "autopilot-break-early") return autopilotBreakEarly();
   if (msg.cmd === "autopilot-skip") return autopilotSkip();
   if (msg.cmd === "autopilot-end-break") return autopilotEndBreakNow();
   if (msg.cmd === "autopilot-period") return (async () => {
-    try { return (await browser.storage.local.get("lastPeriod")).lastPeriod || null; } catch (e) { return null; }
+    if (typeof moodsLastPeriod === "function") return moodsLastPeriod();
+    return null;
   })();
   if (msg.cmd === "autopilot-break-audio") return apSerial(async () => {
     const prefs = Object.assign({}, await loadPrefs(), { breakAudio: msg.value === "mute" ? "mute" : "off" });
@@ -490,24 +502,3 @@ function autopilotSetWorkType(t) { apNextWorkType = t; }
 async function autopilotMoodsEffective() { return MOOD.effective(await loadPrefs()); }
 /* "Ready to start?" asks for the plan before the session exists. */
 async function autopilotPlanPreview() { try { apPrefsCache = await apPrefs(); return apPlan(Date.now()); } catch (e) { return null; } }
-
-/* Focus ratings and export. */
-async function autopilotMessageRatings(msg) {
-  if (msg.cmd === "autopilot-rate-get") {
-    const p = await loadPrefs();
-    return { on: p.rateFocus === true };
-  }
-  if (msg.cmd === "autopilot-rate-set") {
-    const p = Object.assign({}, await loadPrefs(), { rateFocus: msg.on === true });
-    await savePrefs(p); return { on: p.rateFocus };
-  }
-  if (msg.cmd === "autopilot-rate") return (async () => {
-    const hist = await apHistory();
-    let at = Number(msg.at) || 0;
-    if (!at) { try { at = ((await browser.storage.local.get("lastPeriod")).lastPeriod || {}).at || 0; } catch (e) { at = 0; } }
-    await browser.storage.local.set({ gamerHistory: MOOD.rateSession(hist, at, msg.rating) });
-    return { ok: true };
-  })();
-  if (msg.cmd === "autopilot-export") return { history: await apHistory() };
-  return undefined;
-}

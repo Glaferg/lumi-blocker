@@ -209,18 +209,43 @@ const W = globalThis.WatchLogic;
 const S = globalThis.SimilarLogic;
 const F = globalThis.FocusLogic;
 const DC = globalThis.DistractionCache;
-const SETTINGS_KEY = "settings";
+
+/* Cross-module notices. Moods and breaks subscribe; a missing bus falls back
+ * to the old direct hooks so a partial test boot still behaves the same. */
+function lumiEmit(name, payload) {
+  try {
+    if (globalThis.LumiBus && typeof LumiBus.emit === "function") {
+      LumiBus.emit(name, payload);
+      return;
+    }
+  } catch (e) {
+    try { console.error("LumiBus emit failed", name, e); } catch (x) { /* ignore */ }
+  }
+  try {
+    if (name === "distraction-closed" && typeof autopilotNoteAttempt === "function")
+      autopilotNoteAttempt(payload && payload.count);
+    else if (name === "self-report" && typeof autopilotNoteSelfReport === "function")
+      autopilotNoteSelfReport();
+    else if (name === "checkin-answered" && typeof autopilotNoteCheckin === "function")
+      autopilotNoteCheckin(payload && payload.focused);
+    else if ((name === "session-ended" || name === "beat-tick") && typeof autopilotTick === "function")
+      autopilotTick(payload && payload.now).catch(function () {});
+  } catch (e) { /* ignore */ }
+}
+async function lumiEmitAsync(name, payload) {
+  try {
+    if (globalThis.LumiBus && typeof LumiBus.emitAsync === "function") {
+      await LumiBus.emitAsync(name, payload);
+      return;
+    }
+  } catch (e) {
+    try { console.error("LumiBus emit failed", name, e); } catch (x) { /* ignore */ }
+  }
+  lumiEmit(name, payload);
+}
 const APPROVALS_KEY = "approvals";
 /* Lumi's Ed25519 public key. Only Lumi holds the private key; it is not on this Mac. */
 const LUMI_PUBKEY_B64 = "BwpNOy0m3yXqxLZ1OzbNqzPV7dV2A+78B08QDuI7iR8=";
-const WATCH_KEY = "watch";
-const WATCH_ALARM = "firefox-ctl-watch-end";
-let watchCache = null;               // mirror of storage for fast listener checks
-const closing = new Set();           // tab ids we are already closing
-let chain = Promise.resolve();
-let lastForcedClose = null;
-function locked(fn) { const p = chain.then(fn); chain = p.catch(() => {}); return p; }
-
 /* ---------- Vacation mode ---------- */
 const VACATION_KEY = "vacation";
 const VACATION_ALARM = "lumi-vacation-end";
@@ -526,59 +551,8 @@ async function vacationCloseDistractions() {
   if (last) lastForcedClose = { url: last.url, title: last.title || "", at: Date.now() };
   return { ok: true, closed };
 }
-let exceptionHint = "";
-
-function cleanedExceptions(list) {
-  if (!Array.isArray(list)) return list;
-  // 1.9.1 dropped bare-host search-engine exceptions (duckduckgo.com, etc.).
-  // 1.9.1.1 leaves those existing entries in place unless Gabriel OKs a migration.
-  const n = W.normalizePatterns(list);
-  if (n.ok.length === list.length && n.ok.every((x, i) => x === list[i])) return list;
-  if (n.bad.length) exceptionHint = "Left out an exception that wasn't a site.";
-  return n.ok;
-}
-function takeExceptionHint() {
-  const h = exceptionHint;
-  exceptionHint = "";
-  return h;
-}
-async function loadWatch() {
-  watchCache = (await browser.storage.local.get(WATCH_KEY))[WATCH_KEY] || null;
-  if (watchCache && Array.isArray(watchCache.exceptions)) {
-    const next = W.dropWholeSearchExceptions(cleanedExceptions(watchCache.exceptions));
-    if (next !== watchCache.exceptions) {
-      watchCache = Object.assign({}, watchCache, { exceptions: next });
-      await saveWatch(watchCache);
-    }
-  }
-  return watchCache;
-}
-async function saveWatch(st) {
-  watchCache = st;
-  await browser.storage.local.set({ [WATCH_KEY]: st });
-  updateToolbar();
-  if (W.isActive(st, Date.now())) { try { await loadStrikes(); } catch (e) { /* strikes catch up next read */ } }
-}
-
-/* 1.9.2.0 check-in strikes: one stored count; a new session sets it to 0. */
-const STRIKES_KEY = "checkinStrikes";
-async function loadStrikes() {
-  const stored = (await browser.storage.local.get(STRIKES_KEY))[STRIKES_KEY];
-  const now = W.strikesNow(stored, watchCache, Date.now());
-  if (!stored || stored.count !== now.count || stored.session !== now.session)
-    await browser.storage.local.set({ [STRIKES_KEY]: now });
-  return now;
-}
-async function saveStrikes(count) {
-  const cur = await loadStrikes();
-  const next = { count: Math.max(0, count), session: cur.session };
-  await browser.storage.local.set({ [STRIKES_KEY]: next });
-  return next;
-}
-
 /* Toolbar: "Resting", "Watching", or "Watching — going wonderfully". */
 let toolbarTimer = null;
-let prefsCache = { defaultMinutes: W.DEFAULT_MINUTES, level: "balanced", approvalMode: "wait" };
 let embedFailed = false, embedReady = false, embedError = "", embedStage = "", embedLoading = null, extractor = null;
 const embedCache = new Map();
 let profileData = null;
@@ -614,77 +588,16 @@ function updateToolbar() {
                               Math.min(Math.max(250, when - Date.now() + 250), 2147483000));
   }
 }
-async function scheduleAlarm(st) {
-  await browser.alarms.clear(WATCH_ALARM);
-  if (!st) return;
-  const now = Date.now();
-  const times = [];
-  if (W.isActive(st, now)) times.push(st.endsAt);
-  const happy = W.happyAt(st);
-  if (W.isActive(st, now) && happy > now && !(st.closedCount)) times.push(happy);
-  for (const p of st.pending || []) if (p.dueAt > now) times.push(p.dueAt);
-  if (times.length) browser.alarms.create(WATCH_ALARM, { when: Math.min.apply(null, times) });
-}
-function clampStoredMinutes(raw, max) {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(max, Math.round(n));
-}
-async function loadPrefs() {
-  const r = await browser.storage.local.get("prefs");
-  const p = r.prefs || {};
-  prefsCache = {
-    defaultMinutes: W.normalizeDefaultMinutes(p.defaultMinutes == null ? W.DEFAULT_MINUTES : p.defaultMinutes),
-    level: p.level === "light" || p.level === "thorough" ? p.level : "balanced",
-    approvalMode: p.approvalMode === "lumi" ? "lumi" : "wait",
-    lumiOpinionOn: p.lumiOpinionOn !== false,
-    blockingStrictness: p.blockingStrictness === "gentle" ? "gentle" : "close",
-    /* 2.1.9: "When I open a distracting tab". Separate from Blocking strictness. */
-    distractingTabAction: (p.distractingTabAction === "soft" || p.blockingStrictness === "soft") ? "soft" : "close",
-    /* 2.1.0: Beta Test Mode and Shadow mode left Settings, so they stay off after an upgrade. */
-    betaTest: false,
-    betaIdentity: typeof p.betaIdentity === "string" ? p.betaIdentity : "",
-    checkInOn: p.checkInOn === true || (p.checkInOn !== false && Number(p.checkInMinutes) > 0),
-    checkBeforeVisit: p.checkBeforeVisit !== false,
-    coverPauseSeconds: W.clampCoverSeconds(p.coverPauseSeconds == null ? W.COVER_DEFAULT_SECONDS : p.coverPauseSeconds),
-    checkInMinutes: clampStoredMinutes(p.checkInMinutes, 240),
-    followUpMinutes: clampStoredMinutes(p.followUpMinutes, 240),
-    strikeLimit: W.strikeLimitOf(p),
-    aiChatCheckOn: p.aiChatCheckOn !== false,
-    aiChatCheckMinutes: W.clampChatMinutes(p.aiChatCheckMinutes == null ? W.AI_CHAT_DEFAULT_MINUTES : p.aiChatCheckMinutes),
-    searchResultsCheckOn: p.searchResultsCheckOn !== false,
-    shadowMode: false,
-    timerDoneInterrupt: p.timerDoneInterrupt === true,
-    cacheDistractions: p.cacheDistractions === true,
-    logVacation: p.logVacation === true,
-    /* Autopilot (preview): break suggestions during long blocks. Off unless chosen. */
-    autopilotMode: p.autopilotMode === "quiet" || p.autopilotMode === "loud" ? p.autopilotMode : "off",
-    autopilotDrift: p.autopilotDrift === "short" || p.autopilotDrift === "long" ? p.autopilotDrift : "medium",
-    /* Moods replace the old planned "Hardc0re Gamer Vibes" / "Show Session Statistics" checkboxes (moved once here). */
-    moods: globalThis.LumiMoods ? LumiMoods.cleanMoods(p) : p.moods,
-    breakAudio: p.breakAudio === "mute" ? "mute" : "off",
-    breakStyle: p.breakStyle === "rhythm" ? "rhythm" : "autopilot",
-    rhythmWork: Number.isFinite(Number(p.rhythmWork)) && p.rhythmWork >= 10 && p.rhythmWork <= 120 ? Number(p.rhythmWork) : 50,
-    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 1 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
-    lastWorkType: ["screen", "mixed", "paper"].includes(p.lastWorkType) ? p.lastWorkType : "screen",
-    gamerMinMinutes: Number.isFinite(Number(p.gamerMinMinutes)) && Number(p.gamerMinMinutes) >= 5 && Number(p.gamerMinMinutes) <= 180 ? Number(p.gamerMinMinutes) : 20,
-    /* "Rate my focus after sessions": off unless chosen; a personal test build may default it on. */
-    rateFocus: typeof p.rateFocus === "boolean" ? p.rateFocus
-      : !!(globalThis.LUMI_BUILD_DEFAULTS && globalThis.LUMI_BUILD_DEFAULTS.rateFocus)
-  };
-  if (p.breakStyle === "self") {
-    prefsCache.breakStyle = "autopilot";
-    if (prefsCache.autopilotMode === "off") prefsCache.autopilotMode = "quiet";
-    try { await browser.storage.local.set({ prefs: Object.assign({}, p, { breakStyle: "autopilot", autopilotMode: prefsCache.autopilotMode }) }); } catch (e) { /* ignore */ }
-  }
-  if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
-  return prefsCache;
-}
-async function savePrefs(p) {
-  prefsCache = p;
-  if (profileData) profileData.searchResultsCheckOn = p.searchResultsCheckOn !== false;
-  await browser.storage.local.set({ prefs: p });
-  if (p.level === "light") stopEmbed();
+if (globalThis.LumiPrefs && typeof LumiPrefs.setHooks === "function") {
+  LumiPrefs.setHooks({
+    afterLoad: function (prefs) {
+      if (profileData) profileData.searchResultsCheckOn = prefs.searchResultsCheckOn;
+    },
+    afterSave: function (prefs) {
+      if (profileData) profileData.searchResultsCheckOn = prefs.searchResultsCheckOn !== false;
+      if (prefs.level === "light") stopEmbed();
+    }
+  });
 }
 async function loadProfile() {
   if (learnedCache) return learnedCache;
@@ -726,270 +639,6 @@ async function loadProfileData() {
   }
   profileData.searchResultsCheckOn = !prefsCache || prefsCache.searchResultsCheckOn !== false;
   return profileData;
-}
-
-function shouldClose(tab, st) {
-  if (!tab || !Number.isInteger(tab.id) || closing.has(tab.id)) return false;
-  if (!W.isActive(st, Date.now())) return false;
-  const url = tab.url || "";
-  if (isOwnPage(url) || isForeignExtensionPage(url)) return false; // existing guard
-  if (profileData && S.allowReason(profileData, url, extraAllow)) return false;
-  if (W.urlMatches(url, st.patterns, st.exceptions)) return true;
-  if (S.isInterstitial(url, tab.title)) return false;
-  if (!W.sessionCovers(url, st)) return false;
-  if (!profileData) return false;
-  if (S.allowReason(profileData, url, extraAllow)) return false;
-  return true;
-}
-
-/* Every close (exact or similar) goes through here, inside the lock.
- * Counts only tabs that were really removed, one by one, so a sweep that
- * closes 3 tabs adds exactly 3 (the 1.3.0 bug: the count could lag behind
- * closes still queued when the status was read). */
-const inflight = new Set();
-function track(p) { inflight.add(p); p.finally(() => inflight.delete(p)); return p; }
-async function settle() { while (inflight.size) await Promise.allSettled([...inflight]); }
-
-/* 2.1.9 Soft-cover mode ("When I open a distracting tab: Soft-cover it").
- * Instead of closing the tab, the non-lifting soft cover stays and fades into
- * the "Close this tab" message. The page stays underneath; Ctrl+Alt+S lifts it.
- * The "Not a distraction" button follows the Close-tab path: it is offered on
- * the first close notification of the session only (watch.notified). */
-const heldCovers = new Map();   // tab id -> { url, button }
-function softCoverModeOn(prefs) {
-  return !!prefs && prefs.distractingTabAction === "soft";
-}
-function holdCoverKey(tabId) { return "coverHold:" + tabId; }
-function holdMessageCode(button, url) {
-  const label = (() => { try { const u = new URL(url); return u.hostname.toLowerCase().replace(/^www\./, "") + (!u.pathname || u.pathname === "/" ? "" : u.pathname.replace(/\/+$/, "")); } catch (e) { return ""; } })();
-  return "(function(){var el=document.getElementById('lumi-checking-cover');" +
-    "if(!el){el=document.createElement('div');el.id='lumi-checking-cover';el.setAttribute('role','status');" +
-    "el.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#1E222A;color:#E5E9F0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:300 22px/1.4 -apple-system,system-ui,sans-serif;opacity:0;transition:opacity 600ms ease';(document.documentElement||document.body).appendChild(el);}" +
-    "if(el.getAttribute('data-lumi-held'))return;el.setAttribute('data-lumi-held','1');" +
-    "el.style.transition='opacity 500ms ease';el.style.opacity='0';" +
-    "setTimeout(function(){el.textContent='';el.style.gap='0';" +
-    "var m=document.createElement('div');m.style.cssText='box-sizing:border-box;max-width:32ch;padding:3em 2em;font-size:clamp(22px,2.6vw,36px);line-height:1.55;text-align:center;white-space:pre-wrap;color:#E5E9F0;font-weight:300';m.textContent=" + JSON.stringify(DEFAULT_TEXT) + ";" +
-    "var line=document.createElement('div');line.style.cssText='width:2.5em;height:2px;margin:1.2em auto 0;border-radius:1px;background:#A3BE8C;opacity:.7';m.appendChild(line);el.appendChild(m);" +
-    (button ? ("var o=document.createElement('div');o.style.cssText='max-width:32ch;margin:0 1.5em 2em;text-align:center;font-weight:300;font-size:18px;line-height:1.5;color:#E5E9F0';" +
-    "var n=document.createElement('p');n.textContent='If this one was fine, it can come back.';n.style.margin='0 0 .8em';o.appendChild(n);" +
-    "var b=document.createElement('button');b.type='button';b.textContent='Not a distraction';b.style.cssText='display:block;margin:.7em auto 0;padding:.15em .2em;font:inherit;font-size:18px;color:#A3BE8C;background:#1E222A;cursor:pointer';" +
-    (label ? "var w=document.createElement('span');w.style.cssText='display:block;margin-top:.2em;color:#E5E9F0';w.textContent=" + JSON.stringify(label) + ";b.appendChild(w);" : "") +
-    "b.addEventListener('click',function(){b.disabled=true;n.textContent='OK';try{browser.runtime.sendMessage({cmd:'not-distraction',url:" + JSON.stringify(url) + ",liftCover:true});}catch(e){}});" +
-    "o.appendChild(b);el.appendChild(o);") : "") +
-    "el.style.transition='opacity 1500ms ease-out';requestAnimationFrame(function(){el.style.opacity='1';});},520);})();";
-}
-async function holdSoftCover(tab, pageUrl, button) {
-  const id = tab.id;
-  heldCovers.set(id, { url: pageUrl, button: !!button });
-  clearCoverWatchdog(id);
-  let live = "";
-  try { live = ((await browser.tabs.get(id)) || {}).url || ""; } catch (e) { return; }
-  if (isCoverPage(live) || coverNav.has(id)) {
-    softCoverTabs.set(id, { url: pageUrl, mode: "page" });
-    try { await browser.storage.local.set({ [holdCoverKey(id)]: { button: !!button, url: pageUrl } }); } catch (e) { /* ignore */ }
-    return;
-  }
-  let injected = false;
-  try { await browser.tabs.executeScript(id, { code: holdMessageCode(!!button, pageUrl) }); injected = true; } catch (e) { injected = false; }
-  if (injected) {
-    softCoverTabs.set(id, { url: pageUrl, mode: "inject" });
-    return;
-  }
-  if (!/^https?:/i.test(pageUrl)) return;
-  coverNav.set(id, pageUrl);
-  try { await browser.storage.local.set({ [holdCoverKey(id)]: { button: !!button, url: pageUrl } }); } catch (e) { /* ignore */ }
-  try {
-    await browser.tabs.update(id, { url: MSG_PAGE + "?cover=1&tab=" + id + "&back=" + encodeURIComponent(pageUrl) });
-    softCoverTabs.set(id, { url: pageUrl, mode: "page" });
-  } catch (e) { coverNav.delete(id); }
-}
-/* When the session is over, held soft covers lift by themselves and the
- * original page is usable again. Unlike Ctrl+Alt+S this does not mark the page
- * "not a distraction". */
-async function releaseHeldCovers() {
-  let stored = {};
-  try { stored = await browser.storage.local.get(null); } catch (e) { stored = {}; }
-  const ids = new Set([...heldCovers.keys()].map(Number));
-  for (const k of Object.keys(stored || {})) if (k.indexOf("coverHold:") === 0) ids.add(Number(k.slice("coverHold:".length)));
-  for (const id of ids) {
-    if (!Number.isInteger(id)) continue;
-    const rec = heldCovers.get(id) || stored[holdCoverKey(id)] || {};
-    let live = "";
-    try { live = ((await browser.tabs.get(id)) || {}).url || ""; } catch (e) { await clearHeldCover(id); continue; }
-    let original = rec.url || coverNav.get(id) || "";
-    if (!original && isCoverPage(live)) { try { original = new URL(live).searchParams.get("back") || ""; } catch (e) { original = ""; } }
-    await clearHeldCover(id);
-    try { await hideCover(id, true, original); } catch (e) { /* gone */ }
-  }
-}
-
-async function clearHeldCover(tabId) {
-  heldCovers.delete(tabId);
-  try { await browser.storage.local.remove(holdCoverKey(tabId)); } catch (e) { /* ignore */ }
-}
-
-async function gentleInPlace(tab, originalUrl, originalTitle, copy) {
-  const url = originalUrl || tab.url || "";
-  const title = originalTitle || tab.title || "";
-  const data = { ["msg:" + tab.id]: copy || { text: DEFAULT_TEXT, title: DEFAULT_TITLE } };
-  if (!isOwnPage(url)) data["saved:" + tab.id] = { url, title };
-  await browser.storage.local.set(data);
-  await browser.tabs.update(tab.id, { url: MSG_PAGE + "?tab=" + tab.id + "&n=" + Date.now() });
-}
-
-function closeTabsForWatch(items) {
-  // items: [{tab, reason, host?, gentle?, confidence?, category?, words?}]
-  items = items.filter(i => i && i.tab && Number.isInteger(i.tab.id) && !closing.has(i.tab.id));
-  if (!items.length) return Promise.resolve(0);
-  for (const i of items) closing.add(i.tab.id);
-  return track(locked(async () => {
-    const st = await loadWatch();
-    if (!W.isActive(st, Date.now())) return 0;
-    const data = await loadProfileData();
-    const prefsNow = await loadPrefs();
-    const shadow = prefsNow.shadowMode === true;
-    const softMode = softCoverModeOn(prefsNow);
-    const firstNotice = !st.notified;
-    const done = [];
-    async function take(cur, reason, host, extra) {
-      extra = extra || {};
-      const pageUrl = extra.originalUrl || cur.url || "";
-      const pageTitle = extra.originalTitle || cur.title || "";
-      /* A Cold Turkey (or other) interstitial title on the same http URL
-       * must not drop a close of the page we already judged. */
-      if (reason !== "exact" && S.isInterstitial(pageUrl, pageTitle) && !/^https?:/i.test(pageUrl)) return;
-      if (S.allowReason(data, pageUrl, extraAllow)) return;
-      if (isPrivateTab(cur)) {
-        // Close a listed site, remember nothing about it.
-        if (!shadow && (reason === "exact" || reason === "session")) {
-          if (softMode) { try { await holdSoftCover(cur, pageUrl, false); } catch (e) { /* ignore */ } return; }
-          try { await browser.tabs.remove(cur.id); } catch (e) { /* gone */ }
-        }
-        return;
-      }
-      if (shadow && reason !== "marked") {
-        logDecision({
-          url: pageUrl, title: pageTitle, rule: reason,
-          confidence: extra.confidence, category: extra.category,
-          pass: extra.pass, action: "would-close", shadow: true
-        });
-        return;
-      }
-      const row = { id: cur.id, host: host || W.hostOf(pageUrl), reason, title: pageTitle, url: pageUrl,
-                    confidence: extra.confidence, category: extra.category, words: extra.words, gentle: !!extra.gentle };
-      if (softMode && !isOwnPage(cur.url || "") || (softMode && isCoverPage(cur.url || ""))) {
-        try { await holdSoftCover(cur, pageUrl, firstNotice); } catch (e) { return; }
-        row.soft = true;
-        row.gentle = !!(extra.gentle || reason === "session");
-        done.push(row);
-        logDecision({
-          url: pageUrl, title: pageTitle, rule: reason,
-          confidence: extra.confidence, category: extra.category,
-          pass: extra.pass, action: "closed", shadow: false
-        });
-        return;
-      }
-      if (extra.gentle || reason === "session") {
-        try { await gentleInPlace(cur, pageUrl, pageTitle); } catch (e) { return; }
-        row.gentle = true;
-        row.keptOpen = reason === "session";
-        done.push(row);
-        return;
-      }
-      const cacheRow = startTabCacheRow(cur, pageUrl, pageTitle);
-      try { await browser.tabs.remove(cur.id); } catch (e) { return; }
-      if (cacheRow) await saveDistraction(cacheRow);
-      done.push(row);
-      logDecision({
-        url: pageUrl, title: pageTitle, rule: reason,
-        confidence: extra.confidence, category: extra.category,
-        pass: extra.pass, action: "closed", shadow: false
-      });
-    }
-    for (const i of items) {
-      let cur;
-      try { cur = await browser.tabs.get(i.tab.id); } catch (e) { continue; }
-      const live = cur.url || "";
-      const url = (isOwnPage(live) && i.originalUrl) ? i.originalUrl : live;
-      if (isForeignExtensionPage(live)) continue;
-      if (isOwnPage(live) && !i.originalUrl) continue;
-      if (isPrivateTab(cur) && i.reason !== "exact") continue;
-      const host = i.host || W.hostOf(url);
-      let ok = false;
-      if (i.reason === "exact") ok = !isOwnPage(url) && !S.allowReason(data, url, extraAllow) && (W.urlMatches(url, st.patterns, st.exceptions) || W.sessionCovers(url, st));
-      else if (i.reason === "marked") ok = !isOwnPage(url) && !!host && !W.isAuthHost(host) && !S.allowReason(data, url, extraAllow);
-      else if (i.reason === "opinion") ok = !isOwnPage(url) && !!host && !W.isAuthHost(host) && !S.allowReason(data, url, extraAllow) && !W.exceptionCovers(url, st.exceptions);
-      else ok = !isOwnPage(url) && host === i.host && W.semanticCandidate(url, st);
-      if (!ok) continue;
-      if (i.reason !== "exact" && S.isInterstitial(url, i.originalTitle || cur.title) && !/^https?:/i.test(url)) continue;
-      await take(cur, i.reason, host, Object.assign({}, i, { originalUrl: url, originalTitle: i.originalTitle || cur.title }));
-    }
-    if (!done.length) return 0;
-    let next = st;
-    const suffixes = (data && data.allowSuffixes) || [];
-    for (const d of done) {
-      if (d.gentle || !d.url) continue;
-      const key = W.sessionScope(d.url, st.patterns, { allowSuffixes: suffixes });
-      if (key) next = W.noteSessionBlock(next, key);
-    }
-    if (next.sessionBlocked && next.sessionBlocked.length) {
-      const tabs = await browser.tabs.query({});
-      const seen = new Set(done.map(d => d.id));
-      for (const t of tabs) {
-        if (!t || seen.has(t.id) || closing.has(t.id)) continue;
-        const url = t.url || "";
-        if (isOwnPage(url) || isForeignExtensionPage(url) || S.isInterstitial(url, t.title)) continue;
-        if (!W.sessionCovers(url, next) || S.allowReason(data, url, extraAllow)) continue;
-        closing.add(t.id);
-        seen.add(t.id);
-        try { await take(t, "session", W.hostOf(url), {}); }
-        finally { closing.delete(t.id); }
-      }
-    }
-    const first = !st.notified;
-    try {
-      let profile = await loadProfile();
-      let log = await loadCloses();
-      for (const d of done) {
-        if (S.isInterstitial(d.url, d.title)) continue;
-        const folded = F.foldClose(data, profile, log, d, Date.now());
-        profile = folded.profile;
-        log = folded.log;
-      }
-      await saveProfile(profile, { send: false });
-      await saveCloses(log);
-    } catch (e) { /* learning must not block the close */ }
-    const counted = done.filter(d => !d.gentle).map(d => {
-      const e = { host: d.host, reason: d.reason };
-      if (d.reason === "similar" || d.reason === "opinion") { e.confidence = d.confidence; e.category = d.category; }
-      return e;
-    });
-    if (counted.length) await saveWatch(W.recordClose(next, counted, Date.now()));
-    else if (next !== st) await saveWatch(next);
-    if (counted.length && typeof autopilotNoteAttempt === "function") { try { autopilotNoteAttempt(counted.length); } catch (e) { /* ignore */ } }
-    for (const d of done) {
-      if (d.gentle || S.isInterstitial(d.url, d.title)) continue;
-      hostEvent("caught", { url: d.url, title: d.title, reason: d.reason, category: d.category || "" });
-      rememberCatch(d.url, d.category || "");
-    }
-    const forced = done.filter(d => !d.gentle);
-    const recoverable = done.filter(d => d.url && /^https?:/i.test(d.url) && (d.reason === "session" || !d.gentle));
-    if (recoverable.length) {
-      const last = recoverable[recoverable.length - 1];
-      lastForcedClose = { url: last.url, title: last.title || "", at: Date.now() };
-    }
-    if (first && forced.length && !softMode) {
-      const backs = forced.map(d => d.url).filter(u => typeof u === "string" && /^https?:/i.test(u)).slice(0, 5);
-      const q = backs.map(u => "back=" + encodeURIComponent(u)).join("&");
-      await browser.tabs.create({ url: MSG_PAGE + "?tab=watch" + (q ? "&" + q : ""), active: true });
-    }
-    return done.length;
-  }).finally(() => { for (const i of items) closing.delete(i.tab.id); }));
-}
-
-function closeForWatch(tab) {
-  if (!shouldClose(tab, watchCache)) return Promise.resolve(0);
-  return closeTabsForWatch([{ tab, reason: "exact" }]);
 }
 
 /* ---------- similar-site checks (classification runs in the native host) ---------- */
@@ -2187,135 +1836,7 @@ function checkPreSessionTab(tabId) {
   return track(req.promise);
 }
 
-function sendWatchState() {
-  const st = watchCache;
-  const active = W.isActive(st, Date.now());
-  hostEvent("watchState", { active, similar: !!(st && st.similar), endsAt: active ? st.endsAt : null, level: prefsCache.level });
-  let status = { active };
-  try {
-    status = Object.assign(W.status(st, Date.now()), { level: prefsCache.level || "balanced", gemma,
-      vacationRow: W.vacationRowVisible(prefsCache, active, onVacation()) });
-  } catch (e) { /* status still reports whether a watch is active */ }
-  try {
-    const sent = browser.runtime.sendMessage({ cmd: "watch-status", status });
-    if (sent && typeof sent.then === "function") sent.then(() => {}, () => {});
-  } catch (e) { /* popup is closed */ }
-}
-
-async function expireIfDue() {
-  return locked(async () => {
-    const now = Date.now();
-    let st = await loadWatch();
-    const due = W.applyDue(await loadSettings(), st, now);
-    if (due.applied.length) {
-      await saveSettings(due.settings);
-      let prefs = await loadPrefs();
-      for (const p of due.applied) if (p.action === "level") prefs = Object.assign({}, prefs, { level: p.arg });
-      await savePrefs(prefs);
-      syncCheckTimer(prefs);
-      st = due.watch;
-    }
-    const wasRunning = !!(st && st.active);
-    const endsAt = st && st.endsAt;
-    const early = !!(st && st.stoppedEarly);
-    const next = W.planExpire(st, now);
-    if (next !== st || due.applied.length) { await saveWatch(next); sendWatchState(); }
-    await scheduleAlarm(next);
-    // Only when a window actually ends. A resting status check must not
-    // unload the embedding that Balanced just started.
-    if (wasRunning && !(next && next.active)) { verdictMemo.clearMemo(); stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
-    return next;
-  });
-}
-
-/* A session just ended: popups drop the session look (the Take Vacation row
- * comes back only if it should), and "Interrupt when timer is done" opens the
- * Timer Done! tab, only when the timer ran out on its own (not after a
- * stop, which marks the watch stoppedEarly). A session that ended long ago (Firefox was closed) does
- * not interrupt on the next start. */
-const TIMER_DONE_STALE_MS = 10 * 60 * 1000;
-async function sessionEnded(now, endsAt, stoppedEarly) {
-  sendWatchState();
-  try {
-    const prefs = await loadPrefs();
-    if (prefs.timerDoneInterrupt !== true) return;
-    if (stoppedEarly) return;                 // only when the timer runs out on its own
-    if (Number(endsAt) > 0 && now - Number(endsAt) > TIMER_DONE_STALE_MS) return;
-    await browser.tabs.create({ url: browser.runtime.getURL("timer-done.html"), active: true });
-  } catch (e) { /* no window */ }
-}
-
-async function cmdWatch(a) {
-  const action = a.action || "status";
-  if (action === "status") {
-    await settleExact();
-    const st = await expireIfDue();
-    return Object.assign(W.status(st, Date.now()), await extraStatus());
-  }
-  if (action === "start") {
-    const redirected = await asVacationTime(W.requestedDurationMs(a));
-    if (redirected) return redirected;
-    const res = await locked(async () => {
-      const now = Date.now();
-      const st = W.planExpire(await loadWatch(), now);
-      if (a.durationMs == null && (!Number.isInteger(a.minutes) || a.minutes < W.MIN_MINUTES || a.minutes > W.MAX_MINUTES))
-        throw new Error("minutes must be a whole number from 1 to 720");
-      // Sites/exceptions/similar are remembered across windows; shrinking waits or needs Lumi.
-      const m = W.mergeSettings(await loadSettings(), a.patterns, a.exceptions, a.similar);
-      await saveSettings(m.settings);
-      const plan = W.planStart(st, now, a.minutes, m.settings.sites,
-                               { similar: m.settings.similar, exceptions: m.settings.exceptions, durationMs: a.durationMs,
-                                 blankStart: !!m.settings.blankStart, add: !!a.add });
-      if (plan.started) verdictMemo.clearMemo();
-      await saveWatch(plan.state);
-      await scheduleAlarm(plan.state);
-      plan.needsApproval = [];
-      for (const n of m.needsApproval) plan.needsApproval.push(await newRequest(n.action, n.arg));
-      return plan;
-    });
-    sendWatchState();
-    if ((await loadPrefs()).level !== "light") ensureWorker();
-    const after = (async () => { await sweep(); await settleExact(); })();
-    if (a.deferSweep) track(after); else await after;
-    const out = { started: res.started, extended: res.extended, addedPatterns: res.addedPatterns, atCap: !!res.atCap };
-    if (res.droppedExceptions && res.droppedExceptions.length)
-      out.hint = "Left out an exception that wasn't a site.";
-    if (res.similarTurnedOn) out.similarTurnedOn = true;
-    if (res.needsApproval.length) out.needsLumiApproval = res.needsApproval;
-    return Object.assign(out, W.status(watchCache, Date.now()), await extraStatus());
-  }
-  if (action === "stop") {
-    const st = await expireIfDue();
-    if (!W.isActive(st, Date.now())) return Object.assign({ shortened: false, reason: "no active watch" }, W.status(st, Date.now()));
-    if ((await loadPrefs()).approvalMode === "lumi") {
-      const req = await newRequest("stop", "");
-      return Object.assign({ shortened: false, reason: "stopping early needs Lumi's approval",
-                             needsLumiApproval: [req] }, W.status(watchCache, Date.now()));
-    }
-    const r = await locked(async () => {
-      const cur = await loadWatch();
-      const plan = W.schedulePending(cur, Date.now(), "stop", "");
-      if (plan.state && plan.state !== cur) { await saveWatch(plan.state); await scheduleAlarm(plan.state); }
-      return plan;
-    });
-    return Object.assign({ shortened: false, scheduled: !!r.scheduled, reason: r.reason || "waiting",
-                           dueAt: r.dueAt || null }, W.status(watchCache, Date.now()), await extraStatus());
-  }
-  throw new Error("watch action must be start, status, or stop");
-}
-
 /* ---------- settings + Lumi approvals ---------- */
-async function loadSettings() {
-  const s = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || null;
-  if (!s || !Array.isArray(s.exceptions)) return s;
-  const nextEx = W.dropWholeSearchExceptions(cleanedExceptions(s.exceptions));
-  if (nextEx === s.exceptions) return s;
-  const next = Object.assign({}, s, { exceptions: nextEx });
-  await saveSettings(next);
-  return next;
-}
-async function saveSettings(s) { await browser.storage.local.set({ [SETTINGS_KEY]: s }); }
-
 function b64bytes(s) {
   const bin = atob(String(s).replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, ""));
   const u = new Uint8Array(bin.length);
@@ -2640,10 +2161,7 @@ async function openLongPage(pending) {
 }
 
 function extensionTotalMs(ms) {
-  const st0 = watchCache;
-  const now = Date.now();
-  const remaining = W.isActive(st0, now) ? Math.max(0, st0.endsAt - now) : 0;
-  return { remaining, total: remaining + ms };
+  return LumiBlocking.totalMs(ms);
 }
 async function cmdHelpFocus(opts) {
   opts = opts || {};
@@ -2655,11 +2173,11 @@ async function cmdHelpFocus(opts) {
   const span = extensionTotalMs(ms);
   let use = minutes;
   if (opts.choice) {
-    const gate = W.longBlockGate(ms, opts.choice, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, opts.choice, { totalMs: span.total });
     if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()), await extraStatus());
     use = Math.max(1, Math.round(gate.ms / 60000));
   } else {
-    const gate = W.longBlockGate(ms, null, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, null, { totalMs: span.total });
     if (gate.confirm) {
       await openLongPage({ kind: "help-focus", ms: span.total, addMs: ms });
       return Object.assign({ ok: true, longConfirm: { ms: span.total, label: gate.label } }, W.status(await expireIfDue(), Date.now()), await extraStatus());
@@ -2728,7 +2246,7 @@ async function cmdImDistracted() {
     return plan;
   }
   const out = await applyMark(plan, tab, now);
-  if (typeof autopilotNoteSelfReport === "function") { try { autopilotNoteSelfReport(); } catch (e) { /* ignore */ } }
+  lumiEmit("self-report", {});
   return out;
 }
 async function cmdMarkSignal() {
@@ -2755,11 +2273,11 @@ async function cmdHelpFocusTab(tab, opts) {
   const span = extensionTotalMs(ms);
   let use = minutes;
   if (opts.choice) {
-    const gate = W.longBlockGate(ms, opts.choice, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, opts.choice, { totalMs: span.total });
     if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()));
     use = Math.max(1, Math.round(gate.ms / 60000));
   } else {
-    const gate = W.longBlockGate(ms, null, { totalMs: span.total });
+    const gate = LumiBlocking.longGate(ms, null, { totalMs: span.total });
     if (gate.confirm) {
       await openLongPage({ kind: "help-focus-tab", ms: span.total, addMs: ms, tabId: tab && tab.id });
       return { ok: true, longConfirm: { ms: span.total, label: gate.label } };
@@ -2872,7 +2390,7 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const settings = await ensureSettings();
       const ms = W.requestedDurationMs(msg);
       const span = extensionTotalMs(ms);
-      const gate = W.longBlockGate(ms, msg.longChoice, { totalMs: span.total });
+      const gate = LumiBlocking.longGate(ms, msg.longChoice, { totalMs: span.total });
       if (gate.confirm) {
         await openLongPage({ kind: "start", ms: span.total, addMs: ms, minutes: msg.minutes, durationMs: msg.durationMs, add: !!msg.add });
         return Object.assign({ ok: true, longConfirm: { ms: span.total, label: gate.label } }, W.status(await expireIfDue(), Date.now()), await extraStatus());
@@ -2951,7 +2469,7 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const add = stored.addMs != null ? stored.addMs : stored.ms;
       const gate = stored.kind === "vacation"
         ? W.vacationGate(add, msg.choice, { totalMs: stored.ms })
-        : W.longBlockGate(add, msg.choice, { totalMs: stored.ms });
+        : LumiBlocking.longGate(add, msg.choice, { totalMs: stored.ms });
       try {
         if (gate.drop) return Object.assign({ ok: true, dropped: true }, W.status(await expireIfDue(), Date.now()), await extraStatus());
         if (stored.kind === "vacation") {
@@ -3214,123 +2732,9 @@ if (browser.commands && browser.commands.onCommand) {
     if (prefsCache.level !== "light") ensureWorker();
     await sweep();
   }
-  if (typeof autopilotTick === "function") autopilotTick(Date.now()).catch(() => {});
+  lumiEmit("beat-tick", { now: Date.now() });
 })();
 
-async function cmdNotDistraction(url, opts) {
-  if (typeof url !== "string" || !/^https?:/i.test(url)) return { ok: false, hint: "This page doesn't have an address to keep." };
-  const ex = W.greylistException(url);
-  if (!ex) return { ok: false, hint: "This page doesn't have an address to keep." };
-  await locked(async () => {
-    const settings = await ensureSettings();
-    const exceptions = (settings.exceptions || []).slice();
-    if (!exceptions.includes(ex)) exceptions.push(ex);
-    const opinion = (settings.lumiOpinion || []).filter(h => !W.opinionHits(url, h));
-    await saveSettings(Object.assign({}, settings, { exceptions, lumiOpinion: opinion }));
-    const st = await loadWatch();
-    if (st && Array.isArray(st.exceptions) && !st.exceptions.includes(ex))
-      await saveWatch(Object.assign({}, st, { exceptions: st.exceptions.concat([ex]) }));
-  });
-  invalidateHostCache();
-  logDecision({
-    url: url,
-    pageType: decisionPageType(url),
-    host: W.hostOf(url) || "",
-    query: S.searchQuery(url) || "",
-    rule: "ctrl+alt+s",
-    action: "user said not a distraction",
-    exception: ex
-  });
-  if (opts && Number.isInteger(opts.tabId)) {
-    await browser.tabs.update(opts.tabId, { url, active: true });
-    return { ok: true, exception: ex, reopened: true, sameTab: true };
-  }
-  const reopen = !opts || opts.reopen !== false;
-  if (reopen) await browser.tabs.create({ url, active: true });
-  return { ok: true, exception: ex, reopened: reopen };
-}
-async function askPageAccess() {
-  try {
-    if (!browser.permissions || typeof browser.permissions.contains !== "function") return;
-    await browser.permissions.contains({ origins: ["<all_urls>"] });
-  } catch (e) { /* the page cover still works without it */ }
-}
-async function restoreStuckCovers() {
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { return; }
-  for (const t of tabs) {
-    if (!t || !isCoverPage(t.url || "")) continue;
-    let back = "";
-    try { back = new URL(t.url).searchParams.get("back") || ""; } catch (e) { back = ""; }
-    if (!back || !/^https?:/i.test(back)) continue;
-    try { await browser.tabs.update(t.id, { url: back }); } catch (e) { /* gone */ }
-  }
-}
-async function undoLastClose(rec) {
-  await locked(async () => {
-    const st = await loadWatch();
-    const next = W.liftSessionBlock(st, rec.url);
-    if (next !== st) await saveWatch(next);
-  });
-  const result = await cmdNotDistraction(rec.url, { reopen: true });
-  if (result && result.ok) showBadge({ badge: "ok", badgeColor: "#A3BE8C", title: "Reopened and kept.", ms: 2600 });
-  else showBadge({ badge: "!", badgeColor: "#A3BE8C", title: (result && result.hint) || "This page doesn't have an address to keep.", ms: 2600 });
-  lastForcedClose = null;
-  return result;
-}
-/* 2.1.5: is this tab showing a soft cover? Returns the covered page URL or "". */
-async function softCoverOn(tab) {
-  if (!tab || !Number.isInteger(tab.id)) return "";
-  const slot = softCoverTabs.get(tab.id);
-  if (slot && slot.url) return slot.url;
-  const live = tab.url || "";
-  if (isCoverPage(live)) {
-    let back = coverNav.get(tab.id) || "";
-    if (!back) { try { back = new URL(live).searchParams.get("back") || ""; } catch (e) { back = ""; } }
-    if (/^https?:/i.test(back)) return back;
-  }
-  return "";
-}
-
-/* Ctrl+Alt+S while the soft cover is up: keep the page (as the shortcut always
- * does when it can) and lift the cover now. The running check cannot close it. */
-async function liftSoftCover(tab, original) {
-  if (isPrivateTab(tab)) return privateRefusal();
-  coverLifted.set(tab.id, { url: original });
-  softCoverTabs.delete(tab.id);
-  await clearHeldCover(tab.id);
-  const result = await cmdNotDistraction(original, { reopen: false });
-  await hideCover(tab.id, true, original);
-  if (result && result.ok) showBadge({ badge: "ok", badgeColor: "#A3BE8C", title: "This one stays open.", ms: 2600 });
-  return Object.assign({}, result || {}, { coverLifted: true });
-}
-
-async function cmdNotDistractionShortcut() {
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  const url = tab && tab.url || "";
-  const covered = await softCoverOn(tab);
-  if (covered) return liftSoftCover(tab, covered);
-  const undo = W.planUndoClose(lastForcedClose, Date.now());
-  if (undo.undo) return undoLastClose(undo);
-  if (isPrivateTab(tab)) return privateRefusal();
-  if (isOwnPage(url) && url.indexOf("message.html") !== -1) {
-    let backs = [];
-    try { backs = new URL(url).searchParams.getAll("back").filter(u => /^https?:/i.test(u)).slice(0, 5); }
-    catch (e) { backs = []; }
-    if (!backs.length) {
-      showBadge({ badge: "!", badgeColor: "#A3BE8C", title: "This page doesn't have an address to keep.", ms: 2600 });
-      return { ok: false, hint: "This page doesn't have an address to keep." };
-    }
-    let last = null;
-    for (const back of backs) last = await cmdNotDistraction(back, { reopen: true });
-    if (last && last.ok) showBadge({ badge: "ok", badgeColor: "#A3BE8C", title: "This one stays open.", ms: 2600 });
-    return last;
-  }
-  const result = await cmdNotDistraction(url, { reopen: false });
-  if (result && result.ok) showBadge({ badge: "ok", badgeColor: "#A3BE8C", title: "This one stays open.", ms: 2600 });
-  else showBadge({ badge: "!", badgeColor: "#A3BE8C", title: (result && result.hint) || "This page doesn't have an address to keep.", ms: 2600 });
-  return result;
-}
 async function cmdClassifyUrl(a) {
   const data = await loadProfileData();
   const settings = await loadSettings();
@@ -3494,846 +2898,6 @@ browser.tabs.onRemoved.addListener(id => {
   } else stashOrphanCheckIn(id);
 });
 
-const dwellByTab = new Map();
-let gemmaLeadMs = 0;
-const DWELL_KEY = "checkinDwell";
-const CHECK_ALARM = "lumi-checkin-tick";
-let dwellRestored = false;
-let computerIdle = false;
-let idleSince = 0;
-
-function dwellSnapshot() {
-  const out = {};
-  for (const [id, d] of dwellByTab) if (d) out[id] = d;
-  return out;
-}
-async function saveDwellStore() {
-  try { await browser.storage.local.set({ [DWELL_KEY]: dwellSnapshot() }); } catch (e) { /* ignore */ }
-}
-function clampDwellClock(d, now) {
-  if (!d) return d;
-  for (const k of ["since", "lastSeen", "shownAt", "followSince", "askedAt", "verdictAt"]) {
-    if (d[k] > now) d[k] = now;
-  }
-  return d;
-}
-async function stashOrphanCheckIn(id) {
-  try {
-    const key = "checkin:" + id;
-    const saved = (await browser.storage.local.get(key))[key];
-    const dwell = dwellByTab.get(id) || null;
-    if ((saved && saved.url) || (dwell && dwell.shownAt && !dwell.answered)) {
-      const bag = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || [];
-      bag.push({ url: (saved && saved.url) || (dwell && dwell.url) || "", title: (saved && saved.title) || (dwell && dwell.title) || "", dwell, at: Date.now() });
-      await browser.storage.local.set({ checkinOrphans: bag.slice(-20) });
-    }
-  } catch (e) { /* ignore */ }
-  await clearCheckIn(id);
-}
-let pendingCheckInsRecovered = false;
-const checkInDedupeClosing = new Set();
-const recoveredCheckInTabs = new Set();
-let checkInSettleBusy = false;
-
-async function readAllLocal() {
-  try { return (await browser.storage.local.get(null)) || {}; } catch (e) { return {}; }
-}
-
-function checkInKeyId(key) {
-  if (typeof key !== "string" || key.indexOf("checkin:") !== 0) return 0;
-  const n = Number(key.slice(8));
-  return Number.isInteger(n) && n > 0 ? n : 0;
-}
-
-function checkInTabCovers(tab, item, all) {
-  if (!tab || !isCheckInPage(tab.url || "")) return false;
-  if (item.id && tab.id === item.id) return true;
-  let oldId = "";
-  try { oldId = new URL(tab.url).searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
-  if (item.id && oldId === String(item.id)) return true;
-  const saved = all["checkin:" + tab.id];
-  if (saved && safeReturnUrl(saved.url) === item.url) return true;
-  if (oldId) {
-    const old = all["checkin:" + oldId];
-    if (old && safeReturnUrl(old.url) === item.url) return true;
-  }
-  return false;
-}
-
-function tabStillRestoring(tab) {
-  if (!tab || isPrivateTab(tab)) return false;
-  if (tab.pendingUrl) return true;
-  if (!tab.url) return true;
-  return false;
-}
-
-function checkInTabParam(tab) {
-  try { return new URL((tab && tab.url) || "").searchParams.get("tab") || ""; } catch (e) { return ""; }
-}
-
-async function savedCheckInForTab(tab) {
-  if (!tab || !Number.isInteger(tab.id)) return { saved: {}, oldId: "" };
-  const key = "checkin:" + tab.id;
-  let saved = {};
-  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
-  const oldId = checkInTabParam(tab);
-  if ((!saved || !saved.url) && oldId) {
-    try { saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId] || {}; } catch (e) { saved = {}; }
-  }
-  return { saved: saved || {}, oldId };
-}
-
-/* Copy checkin:<oldId> onto the tab that now shows that prompt. The old key
- * stays until the new key is stored, so a restored page can still answer. */
-async function rekeyCheckInTab(tab, all) {
-  if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) return all;
-  const key = "checkin:" + tab.id;
-  let saved = all[key];
-  const oldId = checkInTabParam(tab);
-  if ((!saved || !saved.url) && oldId && oldId !== String(tab.id)) {
-    saved = all["checkin:" + oldId];
-    if (saved && saved.url) {
-      await browser.storage.local.set({ [key]: { url: saved.url, title: saved.title || "" } });
-      all[key] = { url: saved.url, title: saved.title || "" };
-      const oldDwell = dwellByTab.get(Number(oldId));
-      if (oldDwell) {
-        dwellByTab.delete(Number(oldId));
-        dwellByTab.set(tab.id, clampDwellClock(oldDwell, Date.now()));
-      }
-    }
-  }
-  return all;
-}
-
-function checkInPromptId(tab, all) {
-  const savedHere = all["checkin:" + tab.id];
-  const here = safeReturnUrl(savedHere && savedHere.url);
-  if (here) return here;
-  const oldId = checkInTabParam(tab);
-  const savedOld = oldId ? all["checkin:" + oldId] : null;
-  return safeReturnUrl(savedOld && savedOld.url) || (oldId ? "tab:" + oldId : "");
-}
-
-async function dedupeCheckInTabs() {
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { return; }
-  const all = await readAllLocal();
-  const groups = new Map();
-  for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
-    const prompt = checkInPromptId(tab, all);
-    if (!prompt) continue;
-    if (!groups.has(prompt)) groups.set(prompt, []);
-    groups.get(prompt).push(tab);
-  }
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => {
-      const aStale = checkInTabParam(a) && checkInTabParam(a) !== String(a.id) ? 0 : 1;
-      const bStale = checkInTabParam(b) && checkInTabParam(b) !== String(b.id) ? 0 : 1;
-      if (aStale !== bStale) return aStale - bStale;
-      const aRec = recoveredCheckInTabs.has(a.id) ? 1 : 0;
-      const bRec = recoveredCheckInTabs.has(b.id) ? 1 : 0;
-      if (aRec !== bRec) return aRec - bRec;
-      const aKey = all["checkin:" + a.id] && all["checkin:" + a.id].url ? 0 : 1;
-      const bKey = all["checkin:" + b.id] && all["checkin:" + b.id].url ? 0 : 1;
-      if (aKey !== bKey) return aKey - bKey;
-      return a.id - b.id;
-    });
-    const keep = group[0];
-    for (const extra of group.slice(1)) {
-      checkInDedupeClosing.add(extra.id);
-      if (extra.id !== keep.id) {
-        try { await browser.storage.local.remove("checkin:" + extra.id); } catch (e) { /* gone */ }
-      }
-      try { await browser.tabs.remove(extra.id); } catch (e) { checkInDedupeClosing.delete(extra.id); }
-    }
-  }
-}
-
-async function settleRestoredCheckIns() {
-  if (checkInSettleBusy) return;
-  checkInSettleBusy = true;
-  try {
-    let tabs = [];
-    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-    await reassociateCheckIns(tabs);
-    await dedupeCheckInTabs();
-    await recoverPendingCheckIns();
-    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-    await reassociateCheckIns(tabs);
-    await dedupeCheckInTabs();
-  } finally { checkInSettleBusy = false; }
-}
-
-/* Reload closes moz-extension pages and drops in-memory dwell. A leftover
- * checkin:* key, or an orphan saved while the old background died, is shown
- * again so an update never drops the prompt or its strike count.
- * Session restore can list the old tab before its URL is filled in, so
- * recovery waits and never drops checkin:<oldId> before that tab is re-keyed. */
-async function recoverPendingCheckIns() {
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  if (tabs.some(tabStillRestoring)) return;
-  const all = await readAllLocal();
-  const pending = [];
-  const seen = new Set();
-  for (const key of Object.keys(all)) {
-    const id = checkInKeyId(key);
-    if (!id) continue;
-    const saved = all[key];
-    const back = safeReturnUrl(saved && saved.url);
-    if (!back || seen.has(back)) continue;
-    if (tabs.some(t => checkInTabCovers(t, { id, url: back }, all))) continue;
-    seen.add(back);
-    pending.push({ id, url: back, title: (saved && saved.title) || "", key });
-  }
-  if (!pendingCheckInsRecovered) {
-    const orphans = Array.isArray(all.checkinOrphans) ? all.checkinOrphans : [];
-    for (const o of orphans) {
-      const back = safeReturnUrl(o && o.url);
-      if (!back || seen.has(back)) continue;
-      if (tabs.some(t => checkInTabCovers(t, { id: 0, url: back }, all))) continue;
-      seen.add(back);
-      pending.push({ id: 0, url: back, title: (o && o.title) || "", dwell: o && o.dwell, orphan: true });
-    }
-  }
-  pendingCheckInsRecovered = true;
-  if (!pending.length) return;
-  for (const item of pending) {
-    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-    if (tabs.some(tabStillRestoring)) return;
-    const latest = await readAllLocal();
-    if (tabs.some(t => checkInTabCovers(t, item, latest))) continue;
-    let tab = tabs.find(t => t && !isPrivateTab(t) && !isCheckInPage(t.url || "") && t.url === item.url) || null;
-    if (!tab && item.id) {
-      const live = tabs.find(t => t && t.id === item.id && !isPrivateTab(t));
-      if (live && !isCheckInPage(live.url || "") && live.url === item.url) tab = live;
-    }
-    if (!tab) {
-      try { tab = await browser.tabs.create({ url: item.url, active: true }); }
-      catch (e) { tab = null; }
-    }
-    if (!tab || !Number.isInteger(tab.id)) continue;
-    const now = Date.now();
-    const host = W.hostOf(item.url);
-    const prev = item.dwell && typeof item.dwell === "object" ? clampDwellClock(Object.assign({}, item.dwell), now) : {};
-    dwellByTab.set(tab.id, Object.assign({
-      since: now, site: W.registrableDomain(host) || host, page: item.url, host: host,
-      url: item.url, title: item.title, lastSeen: now, askedAt: 0, askedPage: "",
-      verdict: null, verdictPage: "", verdictAt: 0, offTrack: 0, followSince: 0,
-      followShown: false, chat: false
-    }, prev, { shownAt: now, answered: "", url: item.url, title: item.title, lastSeen: now }));
-    try { await showCheckIn(tab, item.url, item.title); }
-    catch (e) { continue; }
-    recoveredCheckInTabs.add(tab.id);
-    /* Drop the old key only after the prompt is stored on the live tab. */
-    if (item.key && item.key !== "checkin:" + tab.id) {
-      try { await browser.storage.local.remove(item.key); } catch (e) { /* gone */ }
-    }
-    tabs.push({ id: tab.id, url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id });
-  }
-  try { await browser.storage.local.remove("checkinOrphans"); } catch (e) { /* ignore */ }
-  await saveDwellStore();
-}
-
-async function reassociateCheckIns(tabs) {
-  const now = Date.now();
-  let orphans = [];
-  try { orphans = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || []; } catch (e) { orphans = []; }
-  const liveIds = new Set((tabs || []).map(t => t && t.id).filter(id => Number.isInteger(id)));
-  for (const [id, d] of [...dwellByTab.entries()]) {
-    if (!liveIds.has(id)) {
-      const match = (tabs || []).find(t => t && d && d.url && (t.url === d.url || (isCheckInPage(t.url || "") && String(t.url).indexOf("tab=" + id) >= 0)));
-      if (match) {
-        dwellByTab.delete(id);
-        dwellByTab.set(match.id, clampDwellClock(d, now));
-      }
-    } else clampDwellClock(d, now);
-  }
-  let all = await readAllLocal();
-  for (const tab of tabs || []) {
-    if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
-    all = await rekeyCheckInTab(tab, all);
-    const key = "checkin:" + tab.id;
-    let saved = all[key] || (await browser.storage.local.get(key))[key];
-    if ((!saved || !saved.url) && orphans.length) {
-      const hit = orphans.shift();
-      if (hit && hit.url) {
-        await browser.storage.local.set({ [key]: { url: hit.url, title: hit.title || "" } });
-        if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(hit.dwell, now));
-        try { await browser.tabs.update(tab.id, { url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id }); } catch (e) { /* gone */ }
-      }
-    }
-  }
-  for (const tab of tabs || []) {
-    if (!tab || !Number.isInteger(tab.id) || isCheckInPage(tab.url || "")) continue;
-    const idx = orphans.findIndex(o => o && o.url && o.url === tab.url);
-    if (idx < 0) continue;
-    const hit = orphans.splice(idx, 1)[0];
-    if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(Object.assign({}, hit.dwell, { shownAt: hit.dwell.shownAt || now, answered: "" }), now));
-    await showCheckIn(tab, hit.url, hit.title || tab.title || "");
-  }
-  const openCheckIn = (tabs || []).some(t => t && isCheckInPage(t.url || ""));
-  if (!openCheckIn) orphans = orphans.filter(o => o && (tabs || []).some(t => t && t.url === o.url));
-  try { await browser.storage.local.set({ checkinOrphans: orphans }); } catch (e) { /* ignore */ }
-  await saveDwellStore();
-}
-async function restoreDwellStore() {
-  dwellRestored = true;
-  try {
-    const stored = (await browser.storage.local.get(DWELL_KEY))[DWELL_KEY] || {};
-    for (const id of Object.keys(stored)) {
-      const n = Number(id);
-      if (Number.isInteger(n) && stored[id] && !dwellByTab.has(n)) dwellByTab.set(n, stored[id]);
-    }
-  } catch (e) { /* start fresh */ }
-}
-function shiftDwellClocks(ms) {
-  if (!(ms > 0)) return;
-  for (const d of dwellByTab.values()) {
-    if (!d) continue;
-    if (d.since) d.since += ms;
-    if (d.lastSeen) d.lastSeen += ms;
-    if (d.shownAt) d.shownAt += ms;
-    if (d.followSince) d.followSince += ms;
-    if (d.askedAt) d.askedAt += ms;
-    if (d.verdictAt) d.verdictAt += ms;
-  }
-}
-async function noteIdleState(state) {
-  const idle = state === "idle" || state === "locked";
-  if (idle && !computerIdle) {
-    computerIdle = true;
-    idleSince = Date.now();
-    return;
-  }
-  if (!idle && computerIdle) {
-    const away = Date.now() - (idleSince || Date.now());
-    computerIdle = false;
-    idleSince = 0;
-    if (away >= W.CHECKIN_AWAY_MS) {
-      dwellByTab.clear();
-      try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
-    } else shiftDwellClocks(away);
-    await saveDwellStore();
-  }
-}
-async function refreshIdleState() {
-  try {
-    if (!browser.idle || typeof browser.idle.queryState !== "function") return;
-    const state = await browser.idle.queryState(60);
-    await noteIdleState(state);
-  } catch (e) { /* the idle listener still updates the flag */ }
-}
-
-function isCheckInPage(url) {
-  if (typeof url !== "string" || url.indexOf("/checkin.html") < 0) return false;
-  if (isOwnPage(url)) return true;
-  try { return url.startsWith(browser.runtime.getURL("checkin.html")); } catch (e) { return false; }
-}
-
-/* A page to return to after a check-in. http(s) only, with a host and no
- * embedded user, password, or whitespace. */
-function safeReturnUrl(url) {
-  if (typeof url !== "string" || !url || /[\u0000-\u0020]/.test(url)) return "";
-  let u;
-  try { u = new URL(url); } catch (e) { return ""; }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-  if (u.username || u.password) return "";
-  if (!u.hostname) return "";
-  return u.href;
-}
-
-async function showCheckIn(tab, backUrl, backTitle) {
-  const back = backUrl || tab.url || "";
-  await browser.storage.local.set({ ["checkin:" + tab.id]: { url: back, title: backTitle || tab.title || "" } });
-  await browser.tabs.update(tab.id, { url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id });
-}
-
-async function markDistraction(url) {
-  const data = await loadProfileData();
-  if (data && S.allowReason(data, url, extraAllow)) return;
-  const keys = W.markKeys(url);
-  if (!keys.length) return;
-  try { await removeAllowFor(url); } catch (e) { /* marking still happens */ }
-  const settings = await loadSettings() || { sites: [], exceptions: [], similar: true };
-  let sites = (settings.sites || []).slice();
-  let changed = false;
-  for (const key of keys) {
-    if (sites.indexOf(key) < 0) { sites = sites.concat([key]); changed = true; }
-  }
-  if (changed) await saveSettings(Object.assign({}, settings, { sites }));
-  const st = await loadWatch();
-  if (W.isActive(st, Date.now())) {
-    const grown = W.growPatterns(st, keys);
-    if (grown.added) await saveWatch(grown.state);
-  }
-}
-
-/* After No or no answer: the follow-up round starts now. No strike here;
- * the strike was counted when the check-in showed. */
-function followAgain(d) {
-  d.followSince = Date.now();
-  d.followShown = false;
-  d.verdict = null;
-  d.verdictPage = "";
-  d.askedAt = 0;
-  d.askedPage = "";
-}
-
-/* A strike for No or no response. Once `limit` strikes stand, a session starts
- * (unless one is running) and a quiet interrupt shows. Yes never adds one. */
-async function strikeCheckIn(tab, url, title) {
-  if (W.checkInsPaused(watchCache, Date.now())) return "paused";
-  const prefs = await loadPrefs();
-  const strikes = await loadStrikes();
-  const count = strikes.count + 1;
-  const limit = W.strikeLimitOf(prefs);
-  if (limit > 0 && count > limit) {
-    logCheckIn({ url, title }, "checkin strike session", null, "strikes:" + strikes.count);
-    await saveStrikes(0);
-    if (tab) await gentleInPlace(tab, url, title, { text: W.STRIKE_TEXT, title: W.STRIKE_TITLE, tone: "blue" });
-    if (!W.isActive(watchCache, Date.now())) {
-      const minutes = Math.min(60, W.normalizeDefaultMinutes(prefs.defaultMinutes));
-      try { await cmdHelpFocus({ minutes }); } catch (e) { /* the interrupt still shows */ }
-    }
-    return "session";
-  }
-  await saveStrikes(count);
-  logCheckIn({ url, title }, "checkin strike", null, "strikes:" + count);
-  return "strike";
-}
-
-/* A check-in is due on this tab: always show "Are you on track?". Nothing is
- * counted yet; a strike is added only for No or no response (see strikeCheckIn). */
-async function presentCheckIn(tab, d, url, title, which) {
-  // 1.9.2.0: a work session already polices tabs, so no check-in shows
-  // during one and nothing counts as a strike.
-  if (W.checkInsPaused(watchCache, Date.now())) return "suppressed";
-  const prevShown = d.shownAt || 0;
-  const prevAnswered = d.answered || "";
-  d.shownAt = Date.now();
-  d.answered = "";
-  logCheckIn(Object.assign({}, d, { url, title }), "checkin shown", d.verdict, (which || "checkin") + ":shown");
-  try { await showCheckIn(tab, url, title); }
-  catch (e) {
-    d.shownAt = prevShown;
-    d.answered = prevAnswered;
-    throw e;
-  }
-  await saveDwellStore();
-  return "shown";
-}
-
-/* The allowed list: sites in profile.focusSites (the sorter's F writes the same record) and, for mixed-use
- * sites, page entries in settings.allowedPages. Yes allows, "I'm distracted" or No takes it back. */
-async function allowedNow() {
-  const profile = await loadProfile();
-  const settings = (await loadSettings()) || {};
-  return { sites: (profile && profile.focusSites) || [], pages: settings.allowedPages || [] };
-}
-async function isAllowedPage(url) {
-  try { return W.allowCovers(url, await allowedNow()); } catch (e) { return false; }
-}
-async function allowFromCheckIn(url) {
-  if (!url || !/^https?:/i.test(url)) return;
-  const data = await loadProfileData();
-  if (data && S.allowReason(data, url, extraAllow)) return;      // already always open
-  const cur = await allowedNow();
-  const r = W.allowAdd(cur, url);
-  if (!r.changed) return;
-  if (r.entry.kind === "site") {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
-    profile.focusSites = r.allowed.sites;
-    await saveProfile(profile);
-  } else {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
-  }
-}
-async function removeAllowFor(url) {
-  if (!url || !/^https?:/i.test(url)) return false;
-  const cur = await allowedNow();
-  const r = W.allowRemoveFor(cur, url);
-  if (!r.changed) return false;
-  if (r.allowed.sites.length !== cur.sites.length) {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
-    profile.focusSites = r.allowed.sites;
-    await saveProfile(profile);
-  }
-  if (r.allowed.pages.length !== cur.pages.length) {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: r.allowed.pages }));
-  }
-  return true;
-}
-async function removeAllowEntry(kind, entry) {
-  const e = String(entry || "").toLowerCase();
-  if (kind === "site") {
-    const profile = JSON.parse(JSON.stringify(await loadProfile()));
-    profile.focusSites = (profile.focusSites || []).filter(h => String(h).toLowerCase() !== e);
-    await saveProfile(profile);
-  } else {
-    const settings = (await loadSettings()) || { sites: [], exceptions: [], similar: true };
-    await saveSettings(Object.assign({}, settings, { allowedPages: (settings.allowedPages || []).filter(p => String(p).toLowerCase() !== e) }));
-  }
-}
-
-async function answerCheckIn(tab, answer) {
-  if (!tab || !Number.isInteger(tab.id)) return { ok: false };
-  if (answer !== "yes" && answer !== "no") return { ok: false };
-  let live;
-  try { live = await browser.tabs.get(tab.id); } catch (e) { return { ok: false }; }
-  if (!isCheckInPage(live.url || "")) return { ok: false };
-  if (typeof autopilotNoteCheckin === "function") { try { autopilotNoteCheckin(answer === "yes"); } catch (e) { /* ignore */ } }
-  const key = "checkin:" + tab.id;
-  const found = await savedCheckInForTab(live);
-  let saved = found.saved || {};
-  if (!saved.url) return { ok: false };   // a second click, or a stale page, spends nothing
-  const d = dwellByTab.get(tab.id) || {};
-  const back = safeReturnUrl(saved.url || "");
-  try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
-  if (found.oldId && found.oldId !== String(tab.id)) {
-    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
-  }
-  if (!back) return { ok: false };
-  if (d.chat) {
-    const rec = chatByTab.get(tab.id) || {};
-    rec.since = Date.now();
-    rec.showing = false;
-    chatByTab.set(tab.id, rec);
-  }
-  logCheckIn(Object.assign({}, d, { url: back, title: saved.title || d.title }),
-    answer === "no" ? "checkin answer no" : "checkin answer yes", null, d.chat ? "chat" : "");
-  let interrupt = false;
-  if (answer === "no") {
-    /* No judgement: back to the page, and the site counts as distracting.
-     * Follow-up 0 means this answer does not schedule another prompt.
-     * The strike stays: it was counted when this check-in came due. */
-    d.answered = "no";
-    d.marked = true;
-    if (back) await markDistraction(back);
-    if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
-    interrupt = (await strikeCheckIn(tab, back, saved.title || d.title)) === "session";
-  } else {
-    d.answered = "yes";
-    /* Yes: on track, so no strike and no session. */
-  }
-  dwellByTab.set(tab.id, d);
-  await saveDwellStore();
-  /* The strike limit already replaced this tab with the quiet interrupt. */
-  if (!interrupt) {
-    try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
-  }
-  /* Allowing the page talks to the native host, which can sit silent for 10s.
-   * The tab is already back, so that sync happens after the return. */
-  if (answer === "yes" && !d.chat) { try { await allowFromCheckIn(back); } catch (e) { /* the answer still counts */ } }
-  return { ok: true };
-}
-
-/* Send a check-in tab back to the page it covered. Unsafe saved URLs are dropped. */
-async function returnFromCheckIn(tab) {
-  if (!tab || !Number.isInteger(tab.id)) return "";
-  const key = "checkin:" + tab.id;
-  const found = await savedCheckInForTab(tab);
-  const saved = found.saved || {};
-  const d = dwellByTab.get(tab.id);
-  const back = safeReturnUrl((saved && saved.url) || (d && d.url) || "");
-  try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
-  if (found.oldId && found.oldId !== String(tab.id)) {
-    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
-  }
-  if (back) {
-    try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
-  }
-  return back;
-}
-
-/* Vacation hides an open check-in. The stay keeps its start, and the prompt
- * can show again after vacation if it is still due. */
-async function dismissOpenCheckIns() {
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
-    await returnFromCheckIn(tab);
-    const d = dwellByTab.get(tab.id);
-    if (d && !d.answered) { d.shownAt = 0; d.followShown = false; }
-  }
-}
-
-/* A session started: check-in pages that are showing go back to their page
- * (the session's own checks take over) and dwell starts fresh afterwards.
- * Nothing here counts as a strike. */
-async function pauseCheckInsForSession() {
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
-    await returnFromCheckIn(tab);
-  }
-  if (dwellByTab.size) { dwellByTab.clear(); }
-  try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
-}
-
-async function clearCheckIn(id) {
-  dwellByTab.delete(id);
-  checkInQueue.forget(id);
-  try { await browser.storage.local.remove("checkin:" + id); } catch (e) { /* gone */ }
-  await saveDwellStore();
-}
-
-/* Check-ins ask through one queue: one judgment per tab at a time, and the
- * answer lands on the tab's record as it is when the answer arrives (the
- * 5 second tick replaces that record, so the old one must not be written). */
-const checkInQueue = JudgeQueue.create({ retryMs: 60000 });
-
-function logCheckIn(d, action, v, reason) {
-  try {
-    logDecision({
-      url: d.url || "", title: d.title || "", pageType: "site", query: "",
-      rule: "checkin" + (reason ? ":" + reason : "") + (v && v.source ? ":" + v.source : ""),
-      pass: v && v.pass || null, confidence: W.checkInConfidence(v),
-      category: v && v.category || "", action
-    });
-  } catch (e) { /* logging cannot stop a check-in */ }
-}
-
-function askCheckIn(tabId, d) {
-  const page = d.page, url = d.url, title = d.title || "", site = d.site;
-  d.askedAt = Date.now();
-  d.askedPage = page;
-  const t0 = Date.now();
-  const req = checkInQueue.request(tabId, page, async () => {
-    const settings = await loadSettings();
-    const judgeTab = { id: tabId, url, title, status: "complete" };
-    return judge(judgeTab, (settings && settings.sites) || [], undefined, undefined, { cover: false, skipCache: true });
-  });
-  if (!req.started && !req.queued) return;
-  req.promise.then((out) => {
-    if (!out || out.dropped) return;
-    if (out.verdict && out.verdict.source !== "allowlist") gemmaLeadMs = Math.max(5000, Date.now() - t0);
-    const cur = dwellByTab.get(tabId);
-    if (!cur || cur.site !== site) return;
-    const v = out.verdict || { decision: "uncertain", source: "error", reason: String(out.error && out.error.message || "no answer") };
-    if (v.stale || v.moved) return;           // the tab left that page; the next tick asks for the new one
-    if (cur.page !== page && cur.verdictPage === cur.page && (cur.verdictAt || 0) >= (cur.askedAt || 0)) return;
-    cur.verdict = v;
-    cur.verdictPage = page;
-    cur.verdictAt = Date.now();
-    logCheckIn(Object.assign({}, cur, { url, title }), "checkin verdict", v, W.checkInClearlyWork(v) ? "work" : "not work");
-  }).catch(() => {});
-}
-
-async function runCheckPlan(tab, d, prefs) {
-  const now = Date.now();
-  const plan = W.checkInPlan(now, d, {
-    level: prefs.level, checkInOn: prefs.checkInOn, checkInMinutes: prefs.checkInMinutes,
-    followUpMinutes: prefs.followUpMinutes, gemmaLeadMs: gemmaLeadMs
-  }, { inFlight: checkInQueue.inFlight(tab.id, d.page), retryMs: checkInQueue.retryMs });
-  const action = plan.action;
-  if (action === "prefetch") {
-    askCheckIn(tab.id, d);
-  } else if (action === "ignored") {
-    d.answered = "ignored";
-    logCheckIn(d, "checkin ignored", null, "");
-    const struck = await strikeCheckIn(tab, d.url, d.title);
-    try { await browser.storage.local.remove("checkin:" + tab.id); } catch (e) { /* gone */ }
-    followAgain(d);
-    if (struck !== "session") {
-      const back = safeReturnUrl(d.url || "");
-      if (back) {
-        try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
-      }
-    }
-  } else if (action === "show") {
-    d.followShown = plan.which === "follow";
-    await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
-  }
-}
-
-function siblingDwell(tabId, site) {
-  let best = null;
-  for (const [id, d] of dwellByTab) {
-    if (id === tabId || !d || d.site !== site) continue;
-    if (!best || (d.lastSeen || 0) > (best.lastSeen || 0)) best = d;
-  }
-  return best;
-}
-
-async function activeTab() {
-  try {
-    const wins = await browser.windows.getLastFocused({});
-    const found = await browser.tabs.query({ active: true, windowId: wins && wins.id });
-    return found && found[0];
-  } catch (e) { return null; }
-}
-
-let checkTickBusy = false;
-async function tickCheckIn() {
-  if (checkTickBusy) return;               // a slow tick must not overlap the next one
-  checkTickBusy = true;
-  try { await tickCheckInOnce(); } finally { checkTickBusy = false; }
-}
-async function tickCheckInOnce() {
-  await restoreDwellStore();
-  await refreshIdleState();
-  const prefs = await loadPrefs();
-  if (!W.checkInEnabled(prefs)) return;
-  if (computerIdle) return;   // nobody is here to answer; clocks pause until they return
-  if (vacationCache && (await settleVacation()) === "active") {
-    await dismissOpenCheckIns();
-    return;  // check-ins are off on vacation
-  }
-  if (W.checkInsPaused(watchCache, Date.now())) { await loadStrikes(); await pauseCheckInsForSession(); return; }
-  const active = await activeTab();
-  let tabs = [];
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  await reassociateCheckIns(tabs);
-  await dedupeCheckInTabs();
-  await recoverPendingCheckIns();
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  await reassociateCheckIns(tabs);
-  await dedupeCheckInTabs();
-  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
-  const seen = new Set();
-  const now = Date.now();
-  for (const tab of tabs) {
-    if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
-    if (isPrivateTab(tab)) continue;
-    let d = dwellByTab.get(tab.id);
-    if (!d) {
-      const saved = (await savedCheckInForTab(tab)).saved || {};
-      const back = safeReturnUrl(saved.url || "");
-      if (!back) { await returnFromCheckIn(tab); continue; }
-      const host = W.hostOf(back);
-      d = { since: now, site: W.registrableDomain(host) || host, page: back, host, url: back, title: saved.title || "",
-            lastSeen: now, askedAt: 0, askedPage: "", verdict: null, verdictPage: "", verdictAt: 0,
-            shownAt: now, answered: "", offTrack: 0, followSince: 0, followShown: false, chat: false };
-      dwellByTab.set(tab.id, d);
-    }
-    if (active && tab.id === active.id) d.lastSeen = now;
-    seen.add(tab.id);
-    await runCheckPlan(tab, d, prefs);
-  }
-  await saveDwellStore();
-  if (!active || seen.has(active.id)) return;
-  if (isPrivateTab(active)) return;            // no check-ins or strikes from private windows
-  const url = active.url || "";
-  if (!/^https?:/i.test(url) || isOwnPage(url)) return;
-  const page = W.appScopeKey(url) || url.split("#")[0];
-  const host = W.hostOf(url);
-  const site = W.registrableDomain(host) || host;
-  const prev = dwellByTab.get(active.id);
-  if (await isAllowedPage(url)) {                // allowed by a past Yes (or F): no check-ins for it
-    if (prev) await clearCheckIn(active.id);
-    return;
-  }
-  const stepped = W.stepCheckInDwell(prev, {
-    site, url, page, title: active.title || "", host, now,
-    sibling: (!prev || prev.site !== site) ? siblingDwell(active.id, site) : null
-  });
-  if (stepped.reset && prev) await clearCheckIn(active.id);
-  dwellByTab.set(active.id, stepped.dwell);
-  await runCheckPlan(active, stepped.dwell, prefs);
-  await saveDwellStore();
-}
-
-const chatByTab = new Map();
-
-async function judgeChatGlance(tab, sample) {
-  const prefs = await loadPrefs();
-  const data = await loadProfileData();
-  const text = String(sample || "").slice(-1500);
-  if (prefs.level !== "thorough") {
-    const learned = await loadProfile();
-    const judged = S.judge({
-      data, url: tab.url || "", title: tab.title || "", text,
-      words: S.tokenize(text, data).slice(0, 40),
-      patterns: (watchCache && watchCache.patterns) || [],
-      level: prefs.level, learned, keywords: gemmaHist.keywords || [], chatScreen: true
-    });
-    if (judged && judged.confidence == null && judged.distract != null)
-      return Object.assign({ confidence: judged.distract }, judged);
-    return judged || { decision: "leave" };
-  }
-  const learned = await loadProfile();
-  const user = S.thoroughUser({
-    url: tab.url || "", title: tab.title || "",
-    patterns: (watchCache && watchCache.patterns) || [],
-    data, learned, history: "",
-    words: S.tokenize(text, data).slice(0, 40),
-    head: text.slice(0, 300)
-  });
-  const res = await fetch(ollamaBase + "/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "gemma3:4b", stream: false,
-      messages: [
-        { role: "system", content: S.THOROUGH_SYSTEM },
-        { role: "user", content: user }
-      ],
-      options: { temperature: 0, num_predict: 48 }
-    })
-  });
-  if (!res || res.status !== 200) return { decision: "leave", source: "error" };
-  const payload = await res.json();
-  const verdict = S.parseModelVerdict(payload && payload.message && payload.message.content);
-  if (!verdict) return { decision: "leave", source: "error" };
-  return S.thoroughFromVerdict(tab.url || "", tab.title || "", verdict, 2);
-}
-
-async function tickChatScreen() {
-  try {
-    const prefs = await loadPrefs();
-    if (!W.chatCheckOn(prefs)) return;
-    if (!W.isActive(watchCache, Date.now())) return;
-    // 1.9.2.0: chat glances only ran in sessions, and check-ins no longer
-    // fire in sessions, so there is nothing to show (and no Gemma call).
-    if (W.checkInsPaused(watchCache, Date.now())) return;
-    const data = await loadProfileData();
-    let tabs = [];
-    try { tabs = await browser.tabs.query({}); } catch (e) { return; }
-    const now = Date.now();
-    for (const tab of tabs) {
-      try {
-        if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab)) continue;
-        const url = tab.url || "";
-        if (!data || S.allowReason(data, url) !== "ai chat") continue;
-        const rec = chatByTab.get(tab.id) || {};
-        const due = W.planChatScreen(rec, now, {
-          enabled: true, session: true, minutes: prefs.aiChatCheckMinutes, verdict: null
-        });
-        if (due.action !== "screen") continue;
-        let text = tab.title || "";
-        try {
-          if (browser.permissions && await browser.permissions.contains({ origins: ["<all_urls>"] })) {
-            const got = await browser.tabs.executeScript(tab.id, { file: "/chat-extract.js", runAt: "document_idle" });
-            if (got && typeof got[0] === "string" && got[0].trim()) text = got[0].slice(-1500);
-          }
-        } catch (e) { text = tab.title || ""; }
-        const verdict = await judgeChatGlance(tab, text);
-        if (!W.chatDrifted(verdict)) {
-          chatByTab.set(tab.id, { since: now, showing: false, url });
-          continue;
-        }
-        const d = dwellByTab.get(tab.id) || {};
-        d.chat = true;
-        d.url = url;
-        d.title = tab.title || "";
-        d.shownAt = now;
-        d.answered = "";
-        dwellByTab.set(tab.id, d);
-        const shown = await presentCheckIn(tab, d, url, tab.title || "", "chat");
-        chatByTab.set(tab.id, { since: now, showing: shown === "shown", url });
-      } catch (e) { /* this chat cannot affect the others */ }
-    }
-  } catch (e) { /* a chat glance cannot affect page screening */ }
-}
-
-
 /* ---------- setup, welcome interview and history sorter (2.0.1) ---------- */
 let setupCache = null;
 function setupDone() { return !setupCache || setupCache.done === true; }
@@ -4481,27 +3045,23 @@ async function cmdSorterKeepTitles(on) {
   return { ok: true };
 }
 
-let checkTimer = null;
-let chatTimer = null;
-function syncCheckTimer(prefs) {
-  const on = W.checkInEnabled(prefs);
-  if (on && !checkTimer) checkTimer = setInterval(() => { tickCheckIn().catch(() => {}); }, 5000);
-  if (on) {
-    try { browser.alarms.create(CHECK_ALARM, { periodInMinutes: 1 }); } catch (e) { /* no alarms */ }
-  }
-  if (!on && checkTimer) { clearInterval(checkTimer); checkTimer = null; dwellByTab.clear(); }
-  if (!on) {
-    try { browser.alarms.clear(CHECK_ALARM); } catch (e) { /* none */ }
-    dwellByTab.clear();
-    browser.storage.local.remove(DWELL_KEY).catch(() => {});
-  }
-}
-try {
-  if (browser.idle && browser.idle.onStateChanged) {
-    browser.idle.setDetectionInterval(60);
-    browser.idle.onStateChanged.addListener(state => { noteIdleState(state).catch(() => {}); });
-  }
-} catch (e) { /* no idle API */ }
+globalThis.LumiCheckInHost = {
+  loadPrefs: loadPrefs,
+  loadSettings: loadSettings,
+  saveSettings: saveSettings,
+  loadProfile: loadProfile,
+  saveProfile: saveProfile,
+  loadProfileData: loadProfileData,
+  judge: judge,
+  cmdHelpFocus: cmdHelpFocus,
+  gentleInPlace: gentleInPlace,
+  logDecision: logDecision,
+  settleVacation: settleVacation,
+  vacationPresent: function () { return !!vacationCache; },
+  extraAllow: function () { return extraAllow; },
+  gemmaKeywords: function () { return (gemmaHist && gemmaHist.keywords) || []; },
+  ollamaBase: function () { return ollamaBase; }
+};
 
 loadSetup().catch(() => {});
 migrateOpinionList().catch(() => {});

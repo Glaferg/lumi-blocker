@@ -32,7 +32,7 @@ test("only a failed thorough check falls back to balanced", () => {
   assert.equal(shut.decision, "close");
   assert.equal(shut.source, "balanced-fallback");
   assert.equal(shut.model, undefined);
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /thoroughFailed/);
   assert.match(bg, /asBalancedFallback/);
   assert.match(bg, /source !== "balanced-fallback"/);
@@ -48,7 +48,7 @@ test("generic evidence words are stripped before the focus comparison", () => {
 });
 
 test("a confident close is compared in the extension", () => {
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   const host = fs.readFileSync(path.join(__dirname, "../host/similar.py"), "utf8");
   assert.match(bg, /focusKeepsOpen/);
   assert.match(bg, /focusMargin/);
@@ -58,7 +58,7 @@ test("a confident close is compared in the extension", () => {
 });
 
 test("the extension judge builds exemplar vectors before it scores", () => {
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.match(bg, /exemplarSpec\(data, patterns, learned\)/);
   assert.match(bg, /protoVectors/);
   assert.match(bg, /cmdNotDistraction/);
@@ -138,7 +138,7 @@ test("the three cutoff lines are named in one place", () => {
 });
 
 test("a changed cutoff changes the in-browser decision", () => {
-  const bg = fs.readFileSync(path.join(__dirname, "../extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   const logic = fs.readFileSync(path.join(__dirname, "../extension/similar-logic.js"), "utf8");
   assert.doesNotMatch(bg, /LUMI_CUTOFFS/);
   assert.doesNotMatch(logic, /LUMI_CUTOFFS/);

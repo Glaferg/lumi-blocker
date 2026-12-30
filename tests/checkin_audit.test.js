@@ -127,8 +127,12 @@ function boot(opts) {
     __lumiExpose(x) { exposed = x; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "starter-deck.js", "sorter-logic.js", "onboarding-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "starter-deck.js", "sorter-logic.js", "onboarding-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-prefs.js", "bg-blocking.js", "bg-checkins.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
+  }
+  if (opts.throwMood && sandbox.LumiBus) {
+    sandbox.LumiBus.on("strike-added", () => { throw new Error("gamer boom"); });
+    sandbox.LumiBus.on("checkin-answered", () => { throw new Error("gamer boom"); });
   }
   api.exposed = exposed;
   api.removeTab = (id) => browser.tabs.remove(id);
@@ -273,6 +277,21 @@ test("showing a check-in spends nothing; Yes adds no strike; No adds one", async
   const no = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
   assert.strictEqual(no.ok, true, JSON.stringify(no));
   assert.strictEqual(b.store.checkinStrikes.count, 1);
+});
+
+test("a throwing mood subscriber does not change check-in or strike behavior", async () => {
+  const b = boot({ throwMood: true });
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  const tab = { id: 4, url: "https://comic.test/1", title: "Comic", windowId: 1, active: true };
+  b.known.set(4, tab);
+  assert.strictEqual(await b.exposed.presentCheckIn(tab, {}, tab.url, tab.title), "shown");
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1 });
+  b.store["checkin:4"] = { url: "https://comic.test/1", title: "Comic" };
+  const no = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
+  assert.strictEqual(no.ok, true, JSON.stringify(no));
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+  assert.strictEqual(wentTo(b, 4), "https://comic.test/1");
 });
 
 test("No on an http page marks that site and returns, and adds one strike", async () => {

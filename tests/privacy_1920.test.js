@@ -30,14 +30,14 @@ test("no installer or binary ships inside the add-on", () => {
 });
 
 test("private tabs are guarded at every place Lumi judges, logs or saves", () => {
-  const src = fs.readFileSync(path.join(EXT, "background.js"), "utf8");
+  const src = require("./bg-source").backgroundSource();
   assert.match(src, /function isPrivateTab\(tab\) \{ return !!\(tab && tab\.incognito\); \}/);
   for (const fn of ["maybeSimilar", "labelIfStill", "vacationCloseDistractions", "tickCheckInOnce", "tickChatScreen",
                     "cmdMarkSignal", "cmdImDistracted", "cmdNotDistractionShortcut", "closeTabsForWatch", "vacationCheckSearches"]) {
     const at = src.indexOf("function " + fn + "(");
     assert.ok(at >= 0, fn);
     const body = src.slice(at, src.indexOf("\n}\n", at));
-    assert.match(body, /isPrivateTab\(|\.incognito/, fn);
+    assert.match(body, /isPrivateTab\(|checkInIsPrivateTab\(|\.incognito/, fn);
   }
 });
 
@@ -46,7 +46,7 @@ test("transformers.js is the official 3.7.6 file; the background sets the no-net
   const buf = fs.readFileSync(path.join(EXT, "vendor/transformers.js"));
   assert.strictEqual(crypto.createHash("sha256").update(buf).digest("hex"),
     "1cdc25c725e046056c9aaa209fd0dd6c3b65b5f29baede0c7359ede5afd9b19d", "npm @huggingface/transformers@3.7.6 dist/transformers.js");
-  const src = fs.readFileSync(path.join(EXT, "background.js"), "utf8");
+  const src = require("./bg-source").backgroundSource();
   const at = src.indexOf("const { env, pipeline } = api;");
   assert.ok(at > 0);
   const block = src.slice(at, src.indexOf("pipeline(", at + 40));

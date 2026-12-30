@@ -43,7 +43,12 @@
       "autopilot-logic.js",
       "build-defaults.js",
       "moods-logic.js",
+      "bg-bus.js",
+      "bg-prefs.js",
+      "bg-blocking.js",
+      "bg-checkins.js",
       "autopilot.js",
+      "bg-moods.js",
       "background.js"
     ],
     "persistent": true
