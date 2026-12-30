@@ -723,6 +723,11 @@
       delete next.sessionBlocked;
       return next;
     }
+    if (st && !st.active && st.sessionBlocked) {
+      const next = Object.assign({}, st);
+      delete next.sessionBlocked;
+      return next;
+    }
     return st;
   }
 
@@ -840,7 +845,10 @@
     for (const p of watch.pending) {
       if (p.dueAt > now) { keep.push(p); continue; }
       if (p.action === "stop") {
-        if (w && w.active) w = Object.assign({}, w, { active: false, endsAt: now, stoppedEarly: true });
+        if (w && w.active) {
+          w = Object.assign({}, w, { active: false, endsAt: now, stoppedEarly: true });
+          delete w.sessionBlocked;
+        }
         applied.push(Object.assign({}, p));
       } else if (p.action === "level") {
         applied.push(Object.assign({}, p));

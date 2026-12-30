@@ -215,6 +215,12 @@ test("expiry, status, restart in a new window", () => {
   assert.strictEqual(W.planExpire(st, T0 + 29 * MIN), st);
   const ex = W.planExpire(st, T0 + 30 * MIN);
   assert.strictEqual(ex.active, false);
+  const early = W.applyDue({ sites: [], exceptions: [], similar: true },
+    Object.assign({}, st, { sessionBlocked: ["reddit.com"], pending: [{ action: "stop", dueAt: T0 + MIN }] }), T0 + MIN);
+  assert.strictEqual(early.watch.active, false);
+  assert.ok(!early.watch.sessionBlocked, "an early stop drops the session block list");
+  const leftover = W.planExpire({ active: false, sessionBlocked: ["reddit.com"] }, T0);
+  assert.ok(!leftover.sessionBlocked, "an inactive watch does not keep session blocks");
   const s = W.status(ex, T0 + 31 * MIN);
   assert.strictEqual(s.active, false);
   assert.strictEqual(s.minutesLeft, 0);

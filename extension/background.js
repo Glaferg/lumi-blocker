@@ -1436,7 +1436,7 @@ async function focusKeeps(url, title, patterns, pageWords, confidence, category,
   try {
     const learned = await loadProfile();
     const closed = (await loadCloses()).map(e => e && e.host).filter(Boolean);
-    const blocked = (watchCache && watchCache.sessionBlocked) || [];
+    const blocked = (watchCache && W.isActive(watchCache, Date.now()) && watchCache.sessionBlocked) || [];
     return await S.focusKeepsOpen(
       S.hostOf(url) || "", title, learned, patterns, pageWords || null, cachedEmbed,
       { confidence: confidence, closedHosts: closed.concat(blocked), category: category, url: url, gold: !!gold }
@@ -2223,7 +2223,7 @@ async function expireIfDue() {
     await scheduleAlarm(next);
     // Only when a window actually ends. A resting status check must not
     // unload the embedding that Balanced just started.
-    if (wasRunning && !(next && next.active)) { stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
+    if (wasRunning && !(next && next.active)) { verdictMemo.clearMemo(); stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
     return next;
   });
 }
@@ -2266,6 +2266,7 @@ async function cmdWatch(a) {
       const plan = W.planStart(st, now, a.minutes, m.settings.sites,
                                { similar: m.settings.similar, exceptions: m.settings.exceptions, durationMs: a.durationMs,
                                  blankStart: !!m.settings.blankStart, add: !!a.add });
+      if (plan.started) verdictMemo.clearMemo();
       await saveWatch(plan.state);
       await scheduleAlarm(plan.state);
       plan.needsApproval = [];
@@ -3137,8 +3138,10 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: true, lumiOpinion: [] };
     }
     if (msg.cmd === "not-distraction") {
-      if (msg.liftCover && sender && sender.tab && Number.isInteger(sender.tab.id))
-        return liftSoftCover(sender.tab, msg.url);
+      if (sender && sender.tab && Number.isInteger(sender.tab.id)) {
+        const covered = await softCoverOn(sender.tab);
+        if (msg.liftCover || covered) return liftSoftCover(sender.tab, msg.url || covered);
+      }
       const tabId = msg.sameTab && sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : null;
       return cmdNotDistraction(msg.url, tabId != null ? { tabId } : undefined);
     }
@@ -3206,6 +3209,7 @@ if (browser.commands && browser.commands.onCommand) {
     if (prefsCache.level !== "light") ensureWorker();
     await sweep();
   }
+  if (typeof autopilotTick === "function") autopilotTick(Date.now()).catch(() => {});
 })();
 
 async function cmdNotDistraction(url, opts) {

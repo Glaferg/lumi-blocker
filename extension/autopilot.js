@@ -162,12 +162,12 @@ async function autopilotTick(now) {
   now = now || Date.now();
   const pr = apPrefsCache = await apPrefs();
   await apLoad();
-  if (pr.mode === "off") { if (apState.live) { if (apState.live.onBreak) await apUnmuteAfterBreak(); apState.live = null; apState.session = null; await apSave(); apIcon(); } return { mode: "off" }; }
+  if (pr.mode === "off") { if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; apState.session = null; await apSave(); apIcon(); } return { mode: "off" }; }
   if (!apState.profile) apState.profile = AP.newProfile(AP.startRhythm(pr.drift));
   const active = W.isActive(watchCache, now);
   const gamerShortOk = active && pr.eff.gamer;   // short blocks with Gamer on still earn fp and judgments
   if (!active || !(apLongBlock(now) || gamerShortOk)) {
-    if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); else await apUnmuteAfterBreak(); apState.live = null; await apFinishPeriod(now, pr); await apSave(); apIcon(); }
+    if (apState.live) { if (!apState.live.onBreak) apCloseStretch(now); await apUnmuteAfterBreak(); apState.live = null; await apFinishPeriod(now, pr); await apSave(); apIcon(); }
     return { mode: pr.mode, running: false };
   }
   if (!apState.live) {

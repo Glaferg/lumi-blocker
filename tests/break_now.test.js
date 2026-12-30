@@ -10,9 +10,9 @@ const ext = f => fs.readFileSync(path.join(EXT, f), "utf8");
 function boot(prefs) {
   const store = { prefs: Object.assign({ autopilotMode: "loud", autopilotDrift: "medium" }, prefs) };
   const browser = {
-    storage: { local: { get: async k => ({ [k]: store[k] }), set: async o => { Object.assign(store, JSON.parse(JSON.stringify(o))); }, remove: async () => {} } },
+    storage: { local: { get: async k => ({ [k]: store[k] }), set: async o => { Object.assign(store, JSON.parse(JSON.stringify(o))); }, remove: async k => { delete store[k]; } } },
     runtime: { getURL: p => "moz-extension://lumi/" + p, onMessage: { addListener() {} } },
-    tabs: { query: async () => [], create: async o => o, update: async () => ({}) },
+    tabs: { query: async () => [], create: async o => o, update: async (id, info) => ({ id, mutedInfo: { muted: !!info.muted, reason: "extension" } }), get: async id => ({ id, mutedInfo: { muted: true, reason: "extension" } }) },
     alarms: { create() {}, onAlarm: { addListener() {} } },
     idle: { setDetectionInterval() {}, onStateChanged: { addListener() {} } }
   };
@@ -109,6 +109,19 @@ test("fixed rhythm: a 1-minute break stays 1 minute, not 10", async () => {
   assert.match(src, /rhythmRest, 1, 30/);
   assert.match(ext("background.js"), /rhythmRest >= 1/);
   assert.match(ext("options.html"), /id="rhythm-rest"[^>]*min="1"/);
+});
+
+test("session end while a break is offered unmutes tabs Lumi muted", async () => {
+  const b = boot({ breakAudio: "mute" });
+  const t0 = Date.parse("2027-01-05T14:00:00");
+  b.sb.watchCache = { active: true, startedAt: t0, endsAt: t0 + 180 * MIN };
+  await b.sb.autopilotTick(t0);
+  await b.sb.autopilotTick(t0 + 50 * MIN);
+  assert.ok(b.sb.apState.live && b.sb.apState.live.pending, "break offered");
+  b.store.autopilotMutedTabs = [7];
+  b.sb.watchCache = { active: false, startedAt: t0, endsAt: t0 + 50 * MIN };
+  await b.sb.autopilotTick(t0 + 51 * MIN);
+  assert.strictEqual(b.store.autopilotMutedTabs, undefined, "muted-tab list cleared when the session ends");
 });
 
 test("fixed rhythm wording: scheduled break, not a suggestion", () => {
