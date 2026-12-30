@@ -2455,6 +2455,10 @@ browser.tabs.onUpdated.addListener((id, info, tab) => {
   }
   if (info.status === "complete" || typeof info.title === "string") maybeSimilar(tab);
   if ((info.status === "complete" || info.url) && tab && tab.active && vacationCache) scheduleVacationLabel(id);
+  /* Session restore fills a restored check-in URL after the first tick. */
+  if (isCheckInPage(seen) || (info && (info.status === "complete" || info.url))) {
+    settleRestoredCheckIns().catch(() => {});
+  }
 });
 
 // Startup: resume a persisted window (e.g. after a Firefox restart) and re-sweep open tabs.
@@ -3483,7 +3487,11 @@ browser.tabs.onRemoved.addListener(id => {
   preSession.delete(id);
   startTabs.delete(id);
   preSessionQueue.forget(id);
-  stashOrphanCheckIn(id);
+  if (checkInDedupeClosing.has(id)) {
+    checkInDedupeClosing.delete(id);
+    dwellByTab.delete(id);
+    browser.storage.local.remove("checkin:" + id).catch(() => {});
+  } else stashOrphanCheckIn(id);
 });
 
 const dwellByTab = new Map();
@@ -3523,6 +3531,9 @@ async function stashOrphanCheckIn(id) {
   await clearCheckIn(id);
 }
 let pendingCheckInsRecovered = false;
+const checkInDedupeClosing = new Set();
+const recoveredCheckInTabs = new Set();
+let checkInSettleBusy = false;
 
 async function readAllLocal() {
   try { return (await browser.storage.local.get(null)) || {}; } catch (e) { return {}; }
@@ -3549,12 +3560,121 @@ function checkInTabCovers(tab, item, all) {
   return false;
 }
 
+function tabStillRestoring(tab) {
+  if (!tab || isPrivateTab(tab)) return false;
+  if (tab.pendingUrl) return true;
+  if (!tab.url) return true;
+  return false;
+}
+
+function checkInTabParam(tab) {
+  try { return new URL((tab && tab.url) || "").searchParams.get("tab") || ""; } catch (e) { return ""; }
+}
+
+async function savedCheckInForTab(tab) {
+  if (!tab || !Number.isInteger(tab.id)) return { saved: {}, oldId: "" };
+  const key = "checkin:" + tab.id;
+  let saved = {};
+  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
+  const oldId = checkInTabParam(tab);
+  if ((!saved || !saved.url) && oldId) {
+    try { saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId] || {}; } catch (e) { saved = {}; }
+  }
+  return { saved: saved || {}, oldId };
+}
+
+/* Copy checkin:<oldId> onto the tab that now shows that prompt. The old key
+ * stays until the new key is stored, so a restored page can still answer. */
+async function rekeyCheckInTab(tab, all) {
+  if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) return all;
+  const key = "checkin:" + tab.id;
+  let saved = all[key];
+  const oldId = checkInTabParam(tab);
+  if ((!saved || !saved.url) && oldId && oldId !== String(tab.id)) {
+    saved = all["checkin:" + oldId];
+    if (saved && saved.url) {
+      await browser.storage.local.set({ [key]: { url: saved.url, title: saved.title || "" } });
+      all[key] = { url: saved.url, title: saved.title || "" };
+      const oldDwell = dwellByTab.get(Number(oldId));
+      if (oldDwell) {
+        dwellByTab.delete(Number(oldId));
+        dwellByTab.set(tab.id, clampDwellClock(oldDwell, Date.now()));
+      }
+    }
+  }
+  return all;
+}
+
+function checkInPromptId(tab, all) {
+  const savedHere = all["checkin:" + tab.id];
+  const here = safeReturnUrl(savedHere && savedHere.url);
+  if (here) return here;
+  const oldId = checkInTabParam(tab);
+  const savedOld = oldId ? all["checkin:" + oldId] : null;
+  return safeReturnUrl(savedOld && savedOld.url) || (oldId ? "tab:" + oldId : "");
+}
+
+async function dedupeCheckInTabs() {
+  let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) { return; }
+  const all = await readAllLocal();
+  const groups = new Map();
+  for (const tab of tabs) {
+    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
+    const prompt = checkInPromptId(tab, all);
+    if (!prompt) continue;
+    if (!groups.has(prompt)) groups.set(prompt, []);
+    groups.get(prompt).push(tab);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => {
+      const aStale = checkInTabParam(a) && checkInTabParam(a) !== String(a.id) ? 0 : 1;
+      const bStale = checkInTabParam(b) && checkInTabParam(b) !== String(b.id) ? 0 : 1;
+      if (aStale !== bStale) return aStale - bStale;
+      const aRec = recoveredCheckInTabs.has(a.id) ? 1 : 0;
+      const bRec = recoveredCheckInTabs.has(b.id) ? 1 : 0;
+      if (aRec !== bRec) return aRec - bRec;
+      const aKey = all["checkin:" + a.id] && all["checkin:" + a.id].url ? 0 : 1;
+      const bKey = all["checkin:" + b.id] && all["checkin:" + b.id].url ? 0 : 1;
+      if (aKey !== bKey) return aKey - bKey;
+      return a.id - b.id;
+    });
+    const keep = group[0];
+    for (const extra of group.slice(1)) {
+      checkInDedupeClosing.add(extra.id);
+      if (extra.id !== keep.id) {
+        try { await browser.storage.local.remove("checkin:" + extra.id); } catch (e) { /* gone */ }
+      }
+      try { await browser.tabs.remove(extra.id); } catch (e) { checkInDedupeClosing.delete(extra.id); }
+    }
+  }
+}
+
+async function settleRestoredCheckIns() {
+  if (checkInSettleBusy) return;
+  checkInSettleBusy = true;
+  try {
+    let tabs = [];
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    await reassociateCheckIns(tabs);
+    await dedupeCheckInTabs();
+    await recoverPendingCheckIns();
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    await reassociateCheckIns(tabs);
+    await dedupeCheckInTabs();
+  } finally { checkInSettleBusy = false; }
+}
+
 /* Reload closes moz-extension pages and drops in-memory dwell. A leftover
  * checkin:* key, or an orphan saved while the old background died, is shown
- * again so an update never drops the prompt or its strike count. */
+ * again so an update never drops the prompt or its strike count.
+ * Session restore can list the old tab before its URL is filled in, so
+ * recovery waits and never drops checkin:<oldId> before that tab is re-keyed. */
 async function recoverPendingCheckIns() {
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  if (tabs.some(tabStillRestoring)) return;
   const all = await readAllLocal();
   const pending = [];
   const seen = new Set();
@@ -3581,19 +3701,20 @@ async function recoverPendingCheckIns() {
   pendingCheckInsRecovered = true;
   if (!pending.length) return;
   for (const item of pending) {
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    if (tabs.some(tabStillRestoring)) return;
+    const latest = await readAllLocal();
+    if (tabs.some(t => checkInTabCovers(t, item, latest))) continue;
     let tab = tabs.find(t => t && !isPrivateTab(t) && !isCheckInPage(t.url || "") && t.url === item.url) || null;
     if (!tab && item.id) {
       const live = tabs.find(t => t && t.id === item.id && !isPrivateTab(t));
-      if (live && !isCheckInPage(live.url || "") && (!live.url || live.url === item.url || live.url === "about:blank")) tab = live;
+      if (live && !isCheckInPage(live.url || "") && live.url === item.url) tab = live;
     }
     if (!tab) {
       try { tab = await browser.tabs.create({ url: item.url, active: true }); }
       catch (e) { tab = null; }
     }
     if (!tab || !Number.isInteger(tab.id)) continue;
-    if (item.key && item.key !== "checkin:" + tab.id) {
-      try { await browser.storage.local.remove(item.key); } catch (e) { /* gone */ }
-    }
     const now = Date.now();
     const host = W.hostOf(item.url);
     const prev = item.dwell && typeof item.dwell === "object" ? clampDwellClock(Object.assign({}, item.dwell), now) : {};
@@ -3603,7 +3724,13 @@ async function recoverPendingCheckIns() {
       verdict: null, verdictPage: "", verdictAt: 0, offTrack: 0, followSince: 0,
       followShown: false, chat: false
     }, prev, { shownAt: now, answered: "", url: item.url, title: item.title, lastSeen: now }));
-    try { await showCheckIn(tab, item.url, item.title); } catch (e) { /* the next tick can try again */ }
+    try { await showCheckIn(tab, item.url, item.title); }
+    catch (e) { continue; }
+    recoveredCheckInTabs.add(tab.id);
+    /* Drop the old key only after the prompt is stored on the live tab. */
+    if (item.key && item.key !== "checkin:" + tab.id) {
+      try { await browser.storage.local.remove(item.key); } catch (e) { /* gone */ }
+    }
     tabs.push({ id: tab.id, url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id });
   }
   try { await browser.storage.local.remove("checkinOrphans"); } catch (e) { /* ignore */ }
@@ -3624,23 +3751,12 @@ async function reassociateCheckIns(tabs) {
       }
     } else clampDwellClock(d, now);
   }
+  let all = await readAllLocal();
   for (const tab of tabs || []) {
     if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
+    all = await rekeyCheckInTab(tab, all);
     const key = "checkin:" + tab.id;
-    let saved = (await browser.storage.local.get(key))[key];
-    if (!saved || !saved.url) {
-      let oldId = "";
-      try { oldId = new URL(tab.url).searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
-      if (oldId && oldId !== String(tab.id)) {
-        saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId];
-        if (saved && saved.url) {
-          await browser.storage.local.set({ [key]: saved });
-          try { await browser.storage.local.remove("checkin:" + oldId); } catch (e) { /* gone */ }
-          const oldDwell = dwellByTab.get(Number(oldId));
-          if (oldDwell) { dwellByTab.delete(Number(oldId)); dwellByTab.set(tab.id, clampDwellClock(oldDwell, now)); }
-        }
-      }
-    }
+    let saved = all[key] || (await browser.storage.local.get(key))[key];
     if ((!saved || !saved.url) && orphans.length) {
       const hit = orphans.shift();
       if (hit && hit.url) {
@@ -3872,20 +3988,15 @@ async function answerCheckIn(tab, answer) {
   if (!isCheckInPage(live.url || "")) return { ok: false };
   if (typeof autopilotNoteCheckin === "function") { try { autopilotNoteCheckin(answer === "yes"); } catch (e) { /* ignore */ } }
   const key = "checkin:" + tab.id;
-  let saved = (await browser.storage.local.get(key))[key] || {};
-  if (!saved.url) {
-    let oldId = "";
-    try { oldId = new URL(live.url || "").searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
-    if (oldId) saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId] || {};
-  }
+  const found = await savedCheckInForTab(live);
+  let saved = found.saved || {};
   if (!saved.url) return { ok: false };   // a second click, or a stale page, spends nothing
   const d = dwellByTab.get(tab.id) || {};
   const back = safeReturnUrl(saved.url || "");
   try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
-  try {
-    const oldId = new URL(live.url || "").searchParams.get("tab");
-    if (oldId && oldId !== String(tab.id)) await browser.storage.local.remove("checkin:" + oldId);
-  } catch (e) { /* gone */ }
+  if (found.oldId && found.oldId !== String(tab.id)) {
+    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
+  }
   if (!back) return { ok: false };
   if (d.chat) {
     const rec = chatByTab.get(tab.id) || {};
@@ -3925,11 +4036,14 @@ async function answerCheckIn(tab, answer) {
 async function returnFromCheckIn(tab) {
   if (!tab || !Number.isInteger(tab.id)) return "";
   const key = "checkin:" + tab.id;
-  let saved = {};
-  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
+  const found = await savedCheckInForTab(tab);
+  const saved = found.saved || {};
   const d = dwellByTab.get(tab.id);
   const back = safeReturnUrl((saved && saved.url) || (d && d.url) || "");
   try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  if (found.oldId && found.oldId !== String(tab.id)) {
+    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
+  }
   if (back) {
     try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
   }
@@ -4076,9 +4190,13 @@ async function tickCheckInOnce() {
   const active = await activeTab();
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  await reassociateCheckIns(tabs);
+  await dedupeCheckInTabs();
   await recoverPendingCheckIns();
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
   await reassociateCheckIns(tabs);
+  await dedupeCheckInTabs();
+  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
   const seen = new Set();
   const now = Date.now();
   for (const tab of tabs) {
@@ -4086,7 +4204,7 @@ async function tickCheckInOnce() {
     if (isPrivateTab(tab)) continue;
     let d = dwellByTab.get(tab.id);
     if (!d) {
-      const saved = (await browser.storage.local.get("checkin:" + tab.id))["checkin:" + tab.id] || {};
+      const saved = (await savedCheckInForTab(tab)).saved || {};
       const back = safeReturnUrl(saved.url || "");
       if (!back) { await returnFromCheckIn(tab); continue; }
       const host = W.hostOf(back);

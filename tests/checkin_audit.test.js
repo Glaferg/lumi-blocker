@@ -29,7 +29,8 @@ function boot(opts) {
   const logs = [];
   let exposed = null;
   let onRemoved = null;
-  const api = { store, updated, removed, known, messages, logs, exposed: null, onRemoved: null, idleState: "active" };
+  const updatedListeners = [];
+  const api = { store, updated, removed, known, messages, logs, exposed: null, onRemoved: null, idleState: "active", updatedListeners };
   const browser = {
     runtime: {
       getURL: (p) => "moz-extension://lumi/" + String(p).replace(/^\//, ""),
@@ -93,7 +94,7 @@ function boot(opts) {
       },
       executeScript: async () => { throw new Error("no script"); },
       onCreated: { addListener() {} },
-      onUpdated: { addListener() {} },
+      onUpdated: { addListener(fn) { updatedListeners.push(fn); } },
       onRemoved: { addListener(fn) { onRemoved = fn; api.onRemoved = fn; } }
     },
     alarms: { onAlarm: { addListener() {} }, clear: async () => {}, create() {} },
@@ -639,6 +640,56 @@ test("idle queryState blocks a new prompt and an unanswered strike", async () =>
   await b.exposed.tickCheckIn();
   assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0, "silence while idle is not a strike");
   assert.strictEqual(b.known.get(5).url, CHECKIN + "5");
+});
+
+test("session restore waits for the check-in URL and does not open a second prompt", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store.checkinStrikes = { count: 1, session: 0 };
+  b.store["checkin:6"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.known.set(6, { id: 6, active: true, url: "", status: "loading", windowId: 1 });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(b.store["checkin:6"] && b.store["checkin:6"].url, "https://comic.test/stay", "the saved prompt stays until the restored tab has a URL");
+  assert.strictEqual([...b.known.values()].filter(t => /checkin\.html/.test(t.url || "")).length, 0);
+  assert.strictEqual(b.known.size, 1, "restore must not open a second tab while the URL is still empty");
+
+  const restored = b.known.get(6);
+  restored.url = CHECKIN + "6";
+  restored.status = "complete";
+  for (const fn of b.updatedListeners) await fn(6, { url: restored.url, status: "complete" }, Object.assign({}, restored));
+  await new Promise(r => setTimeout(r, 30));
+  await b.exposed.tickCheckIn();
+  const open = [...b.known.values()].filter(t => /checkin\.html/.test(t.url || ""));
+  assert.strictEqual(open.length, 1, "only the restored check-in tab stays open");
+  assert.strictEqual(open[0].id, 6);
+  const yes = await send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 6 } });
+  assert.strictEqual(yes.ok, true, JSON.stringify(yes));
+  assert.strictEqual(wentTo(b, 6), "https://comic.test/stay");
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+});
+
+test("a restored check-in with a stale tab id still answers, and an extra prompt is closed", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store["checkin:6"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.known.set(4, { id: 4, active: true, url: "", status: "loading", windowId: 1 });
+  await b.exposed.tickCheckIn();
+  assert.ok(b.store["checkin:6"], "recovery waits while the restored tab URL is empty");
+
+  b.known.set(4, { id: 4, active: true, url: CHECKIN + "6", status: "complete", title: "Check-in", windowId: 1 });
+  b.known.set(8, { id: 8, active: false, url: CHECKIN + "8", status: "complete", title: "Check-in", windowId: 1 });
+  b.store["checkin:8"] = { url: "https://comic.test/stay", title: "Stay" };
+  await b.exposed.tickCheckIn();
+  const open = [...b.known.values()].filter(t => /checkin\.html/.test(t.url || ""));
+  assert.strictEqual(open.length, 1, JSON.stringify(open));
+  assert.strictEqual(open[0].id, 4, "the restored tab is kept");
+  assert.strictEqual(b.store["checkin:4"] && b.store["checkin:4"].url, "https://comic.test/stay");
+  const yes = await send(b, { cmd: "checkin-answer", answer: "yes" }, { tab: { id: 4 } });
+  assert.strictEqual(yes.ok, true, JSON.stringify(yes));
+  assert.strictEqual(wentTo(b, 4), "https://comic.test/stay");
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
 });
 
 test("a watch that ended while the browser was closed is cleared on the next wake", async () => {
