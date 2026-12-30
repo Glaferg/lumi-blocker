@@ -15,24 +15,26 @@ Moods replace the planned "Hardc0re Gamer Vibes" and "Show Session Statistics" c
 Nothing is handed out: no fp for showing up, no consolation fp, no grade lift for beating
 a weak past.
 
-**Beats.** A beat is 5 minutes. Each beat is judged by the share of the work stretch so
-far that slipped (distraction dips, overtime past a due break, long still spells), out of
-the planned stretch or the time worked, whichever is longer:
-- Perfect: 2% or less (essentially nothing; a 25-min stretch allows about half a minute).
-- Good: up to 10% (about one quick slip in a 25-min stretch, two in a 50).
-- OK: up to 28% (anchor: 7 of 25 minutes is still OK). Boo: above 28%.
+**Beats.** Every work stretch has exactly five beats, each one fifth of the planned
+stretch (25 min → 5 min beats, 60 min → 12 min beats). Each beat is judged only on its
+own slice: the share of that beat's minutes that slipped (distraction dips, long still
+spells). Minutes past the planned stretch count as slip inside the fifth beat, so a
+stretch never grows extra beats:
+- Perfect: 2% or less of that beat.
+- Good: up to 10%.
+- OK: up to 28%. Boo: above 28%.
 - Perfect and Good keep the combo; OK and Boo break it. A Perfect at combo 3+ shows as streak.
 - Points: Perfect/streak 1, Good 0.6, OK 0.2, Boo -0.25. Accuracy = points / beats, floored at 0.
 - A slip to a known, flagged distraction site makes that beat a Boo.
-- Self-reported drift ("I'm distracted", or No at a check-in): the beat is OK if the
-  stretch is still within the OK band (28% or less), and that OK overrides a flagged
+- Self-reported drift ("I'm distracted", or No at a check-in): the beat is OK if that
+  beat is still within the OK band (28% or less), and that OK overrides a flagged
   Boo in the same beat or the beat after. Past the band it is a Boo. A flagged
   distraction nobody owned stays a Boo.
 - The slip share is internal only. No screen shows time or percent lost: only the
   judgment and the combo.
 
-**Quiet beats (reading, paper work).** A beat with 3+ minutes of a still spell of 10 minutes
-or less is quiet. It takes the judgment of the next active beat in the same stretch, so
+**Quiet beats (reading, paper work).** A beat whose still minutes (spells of 10 minutes
+or less) are at least 60% of that beat is quiet. It takes the judgment of the next active beat in the same stretch, so
 focused work after reading makes the reading Perfect too (S+ is possible). Several quiet
 beats in a row all take that next beat's judgment. If the stretch ends or a break starts
 first, it takes the last active beat's judgment, or Good if there was none. In the popup a
@@ -58,8 +60,9 @@ earlier period can't be beaten (no "best today" for the day's first period); a t
 best; a first-ever period at a length is "First 2h on the board." Otherwise the line names
 the nearest record to chase, e.g. "Today's best at 2h: B. Chase it!"
 
-**Breaks.** PERFECT break: taken at the first offer, after enough work to earn it, and away
-for 90%+ of the rest: +250 fp. Only when every break was perfect: "ALL BREAKS PERFECT!!" and
+**Breaks.** PERFECT break: taken at the first offer, after enough work to earn it, and at
+most 1 minute of computer use during the break: +250 fp. More than 1 minute is not Perfect.
+Only when every break was perfect: "ALL BREAKS PERFECT!!" and
 +50 on top. A non-perfect break gets words only ("Break done. Not a PERFECT, no bonus. The
 next one's yours."), no fp.
 
@@ -125,7 +128,9 @@ sessions and a per-day summary. Local only.
 ## Breaks settings
 "Autopilot" checkbox. Off: a fixed rhythm, "[x] minutes work, [y] minutes break", with grey
 text giving Autopilot's suggestion: the overall learned rhythm over all history, or the
-survey starting rhythm marked as a starting point. "I'll take my breaks myself" stays.
-Gamer/Budget need Autopilot or a fixed rhythm. "When a break starts": leave audio alone, or
-mute tabs. Lumi unmutes only tabs it muted. Pause media isn't offered: it would need the
-optional <all_urls> access on every site.
+survey starting rhythm marked as a starting point. Autopilot off means a fixed rhythm.
+A saved "I'll take my breaks myself" choice moves to quiet Autopilot. Gamer/Budget need
+Autopilot or a fixed rhythm. "When a break starts": leave audio alone, or mute tabs.
+Lumi unmutes only tabs it muted. Pause media isn't offered: it would need the
+optional <all_urls> access on every site. When a fixed rhythm is due, Lumi says
+"Your scheduled break is now!"; Autopilot keeps the suggestion wording.

@@ -545,7 +545,7 @@ function takeExceptionHint() {
 async function loadWatch() {
   watchCache = (await browser.storage.local.get(WATCH_KEY))[WATCH_KEY] || null;
   if (watchCache && Array.isArray(watchCache.exceptions)) {
-    const next = cleanedExceptions(watchCache.exceptions);
+    const next = W.dropWholeSearchExceptions(cleanedExceptions(watchCache.exceptions));
     if (next !== watchCache.exceptions) {
       watchCache = Object.assign({}, watchCache, { exceptions: next });
       await saveWatch(watchCache);
@@ -663,15 +663,20 @@ async function loadPrefs() {
     /* Moods replace the old planned "Hardc0re Gamer Vibes" / "Show Session Statistics" checkboxes (moved once here). */
     moods: globalThis.LumiMoods ? LumiMoods.cleanMoods(p) : p.moods,
     breakAudio: p.breakAudio === "mute" ? "mute" : "off",
-    breakStyle: p.breakStyle === "rhythm" || p.breakStyle === "self" ? p.breakStyle : "autopilot",
+    breakStyle: p.breakStyle === "rhythm" ? "rhythm" : "autopilot",
     rhythmWork: Number.isFinite(Number(p.rhythmWork)) && p.rhythmWork >= 10 && p.rhythmWork <= 120 ? Number(p.rhythmWork) : 50,
-    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 3 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
+    rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 1 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
     lastWorkType: ["screen", "mixed", "paper"].includes(p.lastWorkType) ? p.lastWorkType : "screen",
     gamerMinMinutes: Number.isFinite(Number(p.gamerMinMinutes)) && Number(p.gamerMinMinutes) >= 5 && Number(p.gamerMinMinutes) <= 180 ? Number(p.gamerMinMinutes) : 20,
     /* "Rate my focus after sessions": off unless chosen; a personal test build may default it on. */
     rateFocus: typeof p.rateFocus === "boolean" ? p.rateFocus
       : !!(globalThis.LUMI_BUILD_DEFAULTS && globalThis.LUMI_BUILD_DEFAULTS.rateFocus)
   };
+  if (p.breakStyle === "self") {
+    prefsCache.breakStyle = "autopilot";
+    if (prefsCache.autopilotMode === "off") prefsCache.autopilotMode = "quiet";
+    try { await browser.storage.local.set({ prefs: Object.assign({}, p, { breakStyle: "autopilot", autopilotMode: prefsCache.autopilotMode }) }); } catch (e) { /* ignore */ }
+  }
   if (profileData) profileData.searchResultsCheckOn = prefsCache.searchResultsCheckOn;
   return prefsCache;
 }
@@ -1431,7 +1436,7 @@ async function focusKeeps(url, title, patterns, pageWords, confidence, category,
   try {
     const learned = await loadProfile();
     const closed = (await loadCloses()).map(e => e && e.host).filter(Boolean);
-    const blocked = (watchCache && watchCache.sessionBlocked) || [];
+    const blocked = (watchCache && W.isActive(watchCache, Date.now()) && watchCache.sessionBlocked) || [];
     return await S.focusKeepsOpen(
       S.hostOf(url) || "", title, learned, patterns, pageWords || null, cachedEmbed,
       { confidence: confidence, closedHosts: closed.concat(blocked), category: category, url: url, gold: !!gold }
@@ -2218,7 +2223,7 @@ async function expireIfDue() {
     await scheduleAlarm(next);
     // Only when a window actually ends. A resting status check must not
     // unload the embedding that Balanced just started.
-    if (wasRunning && !(next && next.active)) { stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
+    if (wasRunning && !(next && next.active)) { verdictMemo.clearMemo(); stopEmbed(); preSession.clear(); startTabs.clear(); startTabsFor = null; try { await releaseHeldCovers(); } catch (e) { /* ignore */ } sessionEnded(now, endsAt, early); if (typeof autopilotTick === "function") autopilotTick(now).catch(() => {}); }
     return next;
   });
 }
@@ -2261,6 +2266,7 @@ async function cmdWatch(a) {
       const plan = W.planStart(st, now, a.minutes, m.settings.sites,
                                { similar: m.settings.similar, exceptions: m.settings.exceptions, durationMs: a.durationMs,
                                  blankStart: !!m.settings.blankStart, add: !!a.add });
+      if (plan.started) verdictMemo.clearMemo();
       await saveWatch(plan.state);
       await scheduleAlarm(plan.state);
       plan.needsApproval = [];
@@ -2302,7 +2308,7 @@ async function cmdWatch(a) {
 async function loadSettings() {
   const s = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || null;
   if (!s || !Array.isArray(s.exceptions)) return s;
-  const nextEx = cleanedExceptions(s.exceptions);
+  const nextEx = W.dropWholeSearchExceptions(cleanedExceptions(s.exceptions));
   if (nextEx === s.exceptions) return s;
   const next = Object.assign({}, s, { exceptions: nextEx });
   await saveSettings(next);
@@ -2425,6 +2431,10 @@ async function cmdClassify(a) {
 browser.alarms.onAlarm.addListener(al => {
   if (al.name === WATCH_ALARM) expireIfDue();
   if (al.name === VACATION_ALARM) settleVacation().catch(() => {});
+  if (al.name === CHECK_ALARM) {
+    expireIfDue().catch(() => {});
+    loadPrefs().then(prefs => { syncCheckTimer(prefs); return tickCheckIn(); }).catch(() => {});
+  }
 });
 browser.tabs.onCreated.addListener(tab => { closeForWatch(tab); });
 if (browser.tabs.onActivated && typeof browser.tabs.onActivated.addListener === "function")
@@ -2445,6 +2455,10 @@ browser.tabs.onUpdated.addListener((id, info, tab) => {
   }
   if (info.status === "complete" || typeof info.title === "string") maybeSimilar(tab);
   if ((info.status === "complete" || info.url) && tab && tab.active && vacationCache) scheduleVacationLabel(id);
+  /* Session restore fills a restored check-in URL after the first tick. */
+  if (isCheckInPage(seen) || (info && (info.status === "complete" || info.url))) {
+    settleRestoredCheckIns().catch(() => {});
+  }
 });
 
 // Startup: resume a persisted window (e.g. after a Firefox restart) and re-sweep open tabs.
@@ -3129,8 +3143,10 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: true, lumiOpinion: [] };
     }
     if (msg.cmd === "not-distraction") {
-      if (msg.liftCover && sender && sender.tab && Number.isInteger(sender.tab.id))
-        return liftSoftCover(sender.tab, msg.url);
+      if (sender && sender.tab && Number.isInteger(sender.tab.id)) {
+        const covered = await softCoverOn(sender.tab);
+        if (msg.liftCover || covered) return liftSoftCover(sender.tab, msg.url || covered);
+      }
       const tabId = msg.sameTab && sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : null;
       return cmdNotDistraction(msg.url, tabId != null ? { tabId } : undefined);
     }
@@ -3198,6 +3214,7 @@ if (browser.commands && browser.commands.onCommand) {
     if (prefsCache.level !== "light") ensureWorker();
     await sweep();
   }
+  if (typeof autopilotTick === "function") autopilotTick(Date.now()).catch(() => {});
 })();
 
 async function cmdNotDistraction(url, opts) {
@@ -3470,11 +3487,345 @@ browser.tabs.onRemoved.addListener(id => {
   preSession.delete(id);
   startTabs.delete(id);
   preSessionQueue.forget(id);
-  clearCheckIn(id);
+  if (checkInDedupeClosing.has(id)) {
+    checkInDedupeClosing.delete(id);
+    dwellByTab.delete(id);
+    browser.storage.local.remove("checkin:" + id).catch(() => {});
+  } else stashOrphanCheckIn(id);
 });
 
 const dwellByTab = new Map();
 let gemmaLeadMs = 0;
+const DWELL_KEY = "checkinDwell";
+const CHECK_ALARM = "lumi-checkin-tick";
+let dwellRestored = false;
+let computerIdle = false;
+let idleSince = 0;
+
+function dwellSnapshot() {
+  const out = {};
+  for (const [id, d] of dwellByTab) if (d) out[id] = d;
+  return out;
+}
+async function saveDwellStore() {
+  try { await browser.storage.local.set({ [DWELL_KEY]: dwellSnapshot() }); } catch (e) { /* ignore */ }
+}
+function clampDwellClock(d, now) {
+  if (!d) return d;
+  for (const k of ["since", "lastSeen", "shownAt", "followSince", "askedAt", "verdictAt"]) {
+    if (d[k] > now) d[k] = now;
+  }
+  return d;
+}
+async function stashOrphanCheckIn(id) {
+  try {
+    const key = "checkin:" + id;
+    const saved = (await browser.storage.local.get(key))[key];
+    const dwell = dwellByTab.get(id) || null;
+    if ((saved && saved.url) || (dwell && dwell.shownAt && !dwell.answered)) {
+      const bag = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || [];
+      bag.push({ url: (saved && saved.url) || (dwell && dwell.url) || "", title: (saved && saved.title) || (dwell && dwell.title) || "", dwell, at: Date.now() });
+      await browser.storage.local.set({ checkinOrphans: bag.slice(-20) });
+    }
+  } catch (e) { /* ignore */ }
+  await clearCheckIn(id);
+}
+let pendingCheckInsRecovered = false;
+const checkInDedupeClosing = new Set();
+const recoveredCheckInTabs = new Set();
+let checkInSettleBusy = false;
+
+async function readAllLocal() {
+  try { return (await browser.storage.local.get(null)) || {}; } catch (e) { return {}; }
+}
+
+function checkInKeyId(key) {
+  if (typeof key !== "string" || key.indexOf("checkin:") !== 0) return 0;
+  const n = Number(key.slice(8));
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+function checkInTabCovers(tab, item, all) {
+  if (!tab || !isCheckInPage(tab.url || "")) return false;
+  if (item.id && tab.id === item.id) return true;
+  let oldId = "";
+  try { oldId = new URL(tab.url).searchParams.get("tab") || ""; } catch (e) { oldId = ""; }
+  if (item.id && oldId === String(item.id)) return true;
+  const saved = all["checkin:" + tab.id];
+  if (saved && safeReturnUrl(saved.url) === item.url) return true;
+  if (oldId) {
+    const old = all["checkin:" + oldId];
+    if (old && safeReturnUrl(old.url) === item.url) return true;
+  }
+  return false;
+}
+
+function tabStillRestoring(tab) {
+  if (!tab || isPrivateTab(tab)) return false;
+  if (tab.pendingUrl) return true;
+  if (!tab.url) return true;
+  return false;
+}
+
+function checkInTabParam(tab) {
+  try { return new URL((tab && tab.url) || "").searchParams.get("tab") || ""; } catch (e) { return ""; }
+}
+
+async function savedCheckInForTab(tab) {
+  if (!tab || !Number.isInteger(tab.id)) return { saved: {}, oldId: "" };
+  const key = "checkin:" + tab.id;
+  let saved = {};
+  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
+  const oldId = checkInTabParam(tab);
+  if ((!saved || !saved.url) && oldId) {
+    try { saved = (await browser.storage.local.get("checkin:" + oldId))["checkin:" + oldId] || {}; } catch (e) { saved = {}; }
+  }
+  return { saved: saved || {}, oldId };
+}
+
+/* Copy checkin:<oldId> onto the tab that now shows that prompt. The old key
+ * stays until the new key is stored, so a restored page can still answer. */
+async function rekeyCheckInTab(tab, all) {
+  if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) return all;
+  const key = "checkin:" + tab.id;
+  let saved = all[key];
+  const oldId = checkInTabParam(tab);
+  if ((!saved || !saved.url) && oldId && oldId !== String(tab.id)) {
+    saved = all["checkin:" + oldId];
+    if (saved && saved.url) {
+      await browser.storage.local.set({ [key]: { url: saved.url, title: saved.title || "" } });
+      all[key] = { url: saved.url, title: saved.title || "" };
+      const oldDwell = dwellByTab.get(Number(oldId));
+      if (oldDwell) {
+        dwellByTab.delete(Number(oldId));
+        dwellByTab.set(tab.id, clampDwellClock(oldDwell, Date.now()));
+      }
+    }
+  }
+  return all;
+}
+
+function checkInPromptId(tab, all) {
+  const savedHere = all["checkin:" + tab.id];
+  const here = safeReturnUrl(savedHere && savedHere.url);
+  if (here) return here;
+  const oldId = checkInTabParam(tab);
+  const savedOld = oldId ? all["checkin:" + oldId] : null;
+  return safeReturnUrl(savedOld && savedOld.url) || (oldId ? "tab:" + oldId : "");
+}
+
+async function dedupeCheckInTabs() {
+  let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) { return; }
+  const all = await readAllLocal();
+  const groups = new Map();
+  for (const tab of tabs) {
+    if (!tab || !Number.isInteger(tab.id) || isPrivateTab(tab) || !isCheckInPage(tab.url || "")) continue;
+    const prompt = checkInPromptId(tab, all);
+    if (!prompt) continue;
+    if (!groups.has(prompt)) groups.set(prompt, []);
+    groups.get(prompt).push(tab);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => {
+      const aStale = checkInTabParam(a) && checkInTabParam(a) !== String(a.id) ? 0 : 1;
+      const bStale = checkInTabParam(b) && checkInTabParam(b) !== String(b.id) ? 0 : 1;
+      if (aStale !== bStale) return aStale - bStale;
+      const aRec = recoveredCheckInTabs.has(a.id) ? 1 : 0;
+      const bRec = recoveredCheckInTabs.has(b.id) ? 1 : 0;
+      if (aRec !== bRec) return aRec - bRec;
+      const aKey = all["checkin:" + a.id] && all["checkin:" + a.id].url ? 0 : 1;
+      const bKey = all["checkin:" + b.id] && all["checkin:" + b.id].url ? 0 : 1;
+      if (aKey !== bKey) return aKey - bKey;
+      return a.id - b.id;
+    });
+    const keep = group[0];
+    for (const extra of group.slice(1)) {
+      checkInDedupeClosing.add(extra.id);
+      if (extra.id !== keep.id) {
+        try { await browser.storage.local.remove("checkin:" + extra.id); } catch (e) { /* gone */ }
+      }
+      try { await browser.tabs.remove(extra.id); } catch (e) { checkInDedupeClosing.delete(extra.id); }
+    }
+  }
+}
+
+async function settleRestoredCheckIns() {
+  if (checkInSettleBusy) return;
+  checkInSettleBusy = true;
+  try {
+    let tabs = [];
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    await reassociateCheckIns(tabs);
+    await dedupeCheckInTabs();
+    await recoverPendingCheckIns();
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    await reassociateCheckIns(tabs);
+    await dedupeCheckInTabs();
+  } finally { checkInSettleBusy = false; }
+}
+
+/* Reload closes moz-extension pages and drops in-memory dwell. A leftover
+ * checkin:* key, or an orphan saved while the old background died, is shown
+ * again so an update never drops the prompt or its strike count.
+ * Session restore can list the old tab before its URL is filled in, so
+ * recovery waits and never drops checkin:<oldId> before that tab is re-keyed. */
+async function recoverPendingCheckIns() {
+  let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  if (tabs.some(tabStillRestoring)) return;
+  const all = await readAllLocal();
+  const pending = [];
+  const seen = new Set();
+  for (const key of Object.keys(all)) {
+    const id = checkInKeyId(key);
+    if (!id) continue;
+    const saved = all[key];
+    const back = safeReturnUrl(saved && saved.url);
+    if (!back || seen.has(back)) continue;
+    if (tabs.some(t => checkInTabCovers(t, { id, url: back }, all))) continue;
+    seen.add(back);
+    pending.push({ id, url: back, title: (saved && saved.title) || "", key });
+  }
+  if (!pendingCheckInsRecovered) {
+    const orphans = Array.isArray(all.checkinOrphans) ? all.checkinOrphans : [];
+    for (const o of orphans) {
+      const back = safeReturnUrl(o && o.url);
+      if (!back || seen.has(back)) continue;
+      if (tabs.some(t => checkInTabCovers(t, { id: 0, url: back }, all))) continue;
+      seen.add(back);
+      pending.push({ id: 0, url: back, title: (o && o.title) || "", dwell: o && o.dwell, orphan: true });
+    }
+  }
+  pendingCheckInsRecovered = true;
+  if (!pending.length) return;
+  for (const item of pending) {
+    try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+    if (tabs.some(tabStillRestoring)) return;
+    const latest = await readAllLocal();
+    if (tabs.some(t => checkInTabCovers(t, item, latest))) continue;
+    let tab = tabs.find(t => t && !isPrivateTab(t) && !isCheckInPage(t.url || "") && t.url === item.url) || null;
+    if (!tab && item.id) {
+      const live = tabs.find(t => t && t.id === item.id && !isPrivateTab(t));
+      if (live && !isCheckInPage(live.url || "") && live.url === item.url) tab = live;
+    }
+    if (!tab) {
+      try { tab = await browser.tabs.create({ url: item.url, active: true }); }
+      catch (e) { tab = null; }
+    }
+    if (!tab || !Number.isInteger(tab.id)) continue;
+    const now = Date.now();
+    const host = W.hostOf(item.url);
+    const prev = item.dwell && typeof item.dwell === "object" ? clampDwellClock(Object.assign({}, item.dwell), now) : {};
+    dwellByTab.set(tab.id, Object.assign({
+      since: now, site: W.registrableDomain(host) || host, page: item.url, host: host,
+      url: item.url, title: item.title, lastSeen: now, askedAt: 0, askedPage: "",
+      verdict: null, verdictPage: "", verdictAt: 0, offTrack: 0, followSince: 0,
+      followShown: false, chat: false
+    }, prev, { shownAt: now, answered: "", url: item.url, title: item.title, lastSeen: now }));
+    try { await showCheckIn(tab, item.url, item.title); }
+    catch (e) { continue; }
+    recoveredCheckInTabs.add(tab.id);
+    /* Drop the old key only after the prompt is stored on the live tab. */
+    if (item.key && item.key !== "checkin:" + tab.id) {
+      try { await browser.storage.local.remove(item.key); } catch (e) { /* gone */ }
+    }
+    tabs.push({ id: tab.id, url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id });
+  }
+  try { await browser.storage.local.remove("checkinOrphans"); } catch (e) { /* ignore */ }
+  await saveDwellStore();
+}
+
+async function reassociateCheckIns(tabs) {
+  const now = Date.now();
+  let orphans = [];
+  try { orphans = (await browser.storage.local.get("checkinOrphans"))["checkinOrphans"] || []; } catch (e) { orphans = []; }
+  const liveIds = new Set((tabs || []).map(t => t && t.id).filter(id => Number.isInteger(id)));
+  for (const [id, d] of [...dwellByTab.entries()]) {
+    if (!liveIds.has(id)) {
+      const match = (tabs || []).find(t => t && d && d.url && (t.url === d.url || (isCheckInPage(t.url || "") && String(t.url).indexOf("tab=" + id) >= 0)));
+      if (match) {
+        dwellByTab.delete(id);
+        dwellByTab.set(match.id, clampDwellClock(d, now));
+      }
+    } else clampDwellClock(d, now);
+  }
+  let all = await readAllLocal();
+  for (const tab of tabs || []) {
+    if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
+    all = await rekeyCheckInTab(tab, all);
+    const key = "checkin:" + tab.id;
+    let saved = all[key] || (await browser.storage.local.get(key))[key];
+    if ((!saved || !saved.url) && orphans.length) {
+      const hit = orphans.shift();
+      if (hit && hit.url) {
+        await browser.storage.local.set({ [key]: { url: hit.url, title: hit.title || "" } });
+        if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(hit.dwell, now));
+        try { await browser.tabs.update(tab.id, { url: browser.runtime.getURL("checkin.html") + "?tab=" + tab.id }); } catch (e) { /* gone */ }
+      }
+    }
+  }
+  for (const tab of tabs || []) {
+    if (!tab || !Number.isInteger(tab.id) || isCheckInPage(tab.url || "")) continue;
+    const idx = orphans.findIndex(o => o && o.url && o.url === tab.url);
+    if (idx < 0) continue;
+    const hit = orphans.splice(idx, 1)[0];
+    if (hit.dwell) dwellByTab.set(tab.id, clampDwellClock(Object.assign({}, hit.dwell, { shownAt: hit.dwell.shownAt || now, answered: "" }), now));
+    await showCheckIn(tab, hit.url, hit.title || tab.title || "");
+  }
+  const openCheckIn = (tabs || []).some(t => t && isCheckInPage(t.url || ""));
+  if (!openCheckIn) orphans = orphans.filter(o => o && (tabs || []).some(t => t && t.url === o.url));
+  try { await browser.storage.local.set({ checkinOrphans: orphans }); } catch (e) { /* ignore */ }
+  await saveDwellStore();
+}
+async function restoreDwellStore() {
+  dwellRestored = true;
+  try {
+    const stored = (await browser.storage.local.get(DWELL_KEY))[DWELL_KEY] || {};
+    for (const id of Object.keys(stored)) {
+      const n = Number(id);
+      if (Number.isInteger(n) && stored[id] && !dwellByTab.has(n)) dwellByTab.set(n, stored[id]);
+    }
+  } catch (e) { /* start fresh */ }
+}
+function shiftDwellClocks(ms) {
+  if (!(ms > 0)) return;
+  for (const d of dwellByTab.values()) {
+    if (!d) continue;
+    if (d.since) d.since += ms;
+    if (d.lastSeen) d.lastSeen += ms;
+    if (d.shownAt) d.shownAt += ms;
+    if (d.followSince) d.followSince += ms;
+    if (d.askedAt) d.askedAt += ms;
+    if (d.verdictAt) d.verdictAt += ms;
+  }
+}
+async function noteIdleState(state) {
+  const idle = state === "idle" || state === "locked";
+  if (idle && !computerIdle) {
+    computerIdle = true;
+    idleSince = Date.now();
+    return;
+  }
+  if (!idle && computerIdle) {
+    const away = Date.now() - (idleSince || Date.now());
+    computerIdle = false;
+    idleSince = 0;
+    if (away >= W.CHECKIN_AWAY_MS) {
+      dwellByTab.clear();
+      try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
+    } else shiftDwellClocks(away);
+    await saveDwellStore();
+  }
+}
+async function refreshIdleState() {
+  try {
+    if (!browser.idle || typeof browser.idle.queryState !== "function") return;
+    const state = await browser.idle.queryState(60);
+    await noteIdleState(state);
+  } catch (e) { /* the idle listener still updates the flag */ }
+}
 
 function isCheckInPage(url) {
   if (typeof url !== "string" || url.indexOf("/checkin.html") < 0) return false;
@@ -3560,11 +3911,18 @@ async function presentCheckIn(tab, d, url, title, which) {
   // 1.9.2.0: a work session already polices tabs, so no check-in shows
   // during one and nothing counts as a strike.
   if (W.checkInsPaused(watchCache, Date.now())) return "suppressed";
-  /* The strike is this check-in coming due, not the page finishing its open. */
+  const prevShown = d.shownAt || 0;
+  const prevAnswered = d.answered || "";
   d.shownAt = Date.now();
   d.answered = "";
   logCheckIn(Object.assign({}, d, { url, title }), "checkin shown", d.verdict, (which || "checkin") + ":shown");
-  await showCheckIn(tab, url, title);
+  try { await showCheckIn(tab, url, title); }
+  catch (e) {
+    d.shownAt = prevShown;
+    d.answered = prevAnswered;
+    throw e;
+  }
+  await saveDwellStore();
   return "shown";
 }
 
@@ -3630,10 +3988,15 @@ async function answerCheckIn(tab, answer) {
   if (!isCheckInPage(live.url || "")) return { ok: false };
   if (typeof autopilotNoteCheckin === "function") { try { autopilotNoteCheckin(answer === "yes"); } catch (e) { /* ignore */ } }
   const key = "checkin:" + tab.id;
-  const saved = (await browser.storage.local.get(key))[key] || {};
+  const found = await savedCheckInForTab(live);
+  let saved = found.saved || {};
+  if (!saved.url) return { ok: false };   // a second click, or a stale page, spends nothing
   const d = dwellByTab.get(tab.id) || {};
-  const back = safeReturnUrl(saved.url || d.url || "");
+  const back = safeReturnUrl(saved.url || "");
   try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  if (found.oldId && found.oldId !== String(tab.id)) {
+    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
+  }
   if (!back) return { ok: false };
   if (d.chat) {
     const rec = chatByTab.get(tab.id) || {};
@@ -3643,6 +4006,7 @@ async function answerCheckIn(tab, answer) {
   }
   logCheckIn(Object.assign({}, d, { url: back, title: saved.title || d.title }),
     answer === "no" ? "checkin answer no" : "checkin answer yes", null, d.chat ? "chat" : "");
+  let interrupt = false;
   if (answer === "no") {
     /* No judgement: back to the page, and the site counts as distracting.
      * Follow-up 0 means this answer does not schedule another prompt.
@@ -3651,14 +4015,20 @@ async function answerCheckIn(tab, answer) {
     d.marked = true;
     if (back) await markDistraction(back);
     if (Number((await loadPrefs()).followUpMinutes) > 0) followAgain(d);
-    await strikeCheckIn(tab, back, saved.title || d.title);
+    interrupt = (await strikeCheckIn(tab, back, saved.title || d.title)) === "session";
   } else {
     d.answered = "yes";
-    if (!d.chat) { try { await allowFromCheckIn(back); } catch (e) { /* the answer still counts */ } }
     /* Yes: on track, so no strike and no session. */
   }
   dwellByTab.set(tab.id, d);
-  try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
+  await saveDwellStore();
+  /* The strike limit already replaced this tab with the quiet interrupt. */
+  if (!interrupt) {
+    try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
+  }
+  /* Allowing the page talks to the native host, which can sit silent for 10s.
+   * The tab is already back, so that sync happens after the return. */
+  if (answer === "yes" && !d.chat) { try { await allowFromCheckIn(back); } catch (e) { /* the answer still counts */ } }
   return { ok: true };
 }
 
@@ -3666,11 +4036,14 @@ async function answerCheckIn(tab, answer) {
 async function returnFromCheckIn(tab) {
   if (!tab || !Number.isInteger(tab.id)) return "";
   const key = "checkin:" + tab.id;
-  let saved = {};
-  try { saved = (await browser.storage.local.get(key))[key] || {}; } catch (e) { saved = {}; }
+  const found = await savedCheckInForTab(tab);
+  const saved = found.saved || {};
   const d = dwellByTab.get(tab.id);
   const back = safeReturnUrl((saved && saved.url) || (d && d.url) || "");
   try { await browser.storage.local.remove(key); } catch (e) { /* gone */ }
+  if (found.oldId && found.oldId !== String(tab.id)) {
+    try { await browser.storage.local.remove("checkin:" + found.oldId); } catch (e) { /* gone */ }
+  }
   if (back) {
     try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
   }
@@ -3701,12 +4074,14 @@ async function pauseCheckInsForSession() {
     await returnFromCheckIn(tab);
   }
   if (dwellByTab.size) { dwellByTab.clear(); }
+  try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
 }
 
 async function clearCheckIn(id) {
   dwellByTab.delete(id);
   checkInQueue.forget(id);
   try { await browser.storage.local.remove("checkin:" + id); } catch (e) { /* gone */ }
+  await saveDwellStore();
 }
 
 /* Check-ins ask through one queue: one judgment per tab at a time, and the
@@ -3763,16 +4138,16 @@ async function runCheckPlan(tab, d, prefs) {
   } else if (action === "ignored") {
     d.answered = "ignored";
     logCheckIn(d, "checkin ignored", null, "");
-    await strikeCheckIn(tab, d.url, d.title);
+    const struck = await strikeCheckIn(tab, d.url, d.title);
     try { await browser.storage.local.remove("checkin:" + tab.id); } catch (e) { /* gone */ }
     followAgain(d);
-    const back = safeReturnUrl(d.url || "");
-    if (back) {
-      try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
+    if (struck !== "session") {
+      const back = safeReturnUrl(d.url || "");
+      if (back) {
+        try { await browser.tabs.update(tab.id, { url: back }); } catch (e) { /* gone */ }
+      }
     }
   } else if (action === "show") {
-    d.shownAt = now;
-    d.answered = "";
     d.followShown = plan.which === "follow";
     await presentCheckIn(tab, d, d.url, d.title || "", plan.which + ":" + (plan.reason || ""));
   }
@@ -3802,27 +4177,47 @@ async function tickCheckIn() {
   try { await tickCheckInOnce(); } finally { checkTickBusy = false; }
 }
 async function tickCheckInOnce() {
+  await restoreDwellStore();
+  await refreshIdleState();
   const prefs = await loadPrefs();
   if (!W.checkInEnabled(prefs)) return;
+  if (computerIdle) return;   // nobody is here to answer; clocks pause until they return
   if (vacationCache && (await settleVacation()) === "active") {
     await dismissOpenCheckIns();
     return;  // check-ins are off on vacation
   }
-  if (W.checkInsPaused(watchCache, Date.now())) { await pauseCheckInsForSession(); return; }
+  if (W.checkInsPaused(watchCache, Date.now())) { await loadStrikes(); await pauseCheckInsForSession(); return; }
   const active = await activeTab();
   let tabs = [];
+  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  await reassociateCheckIns(tabs);
+  await dedupeCheckInTabs();
+  await recoverPendingCheckIns();
+  try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
+  await reassociateCheckIns(tabs);
+  await dedupeCheckInTabs();
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
   const seen = new Set();
   const now = Date.now();
   for (const tab of tabs) {
     if (!tab || !Number.isInteger(tab.id) || !isCheckInPage(tab.url || "")) continue;
     if (isPrivateTab(tab)) continue;
-    const d = dwellByTab.get(tab.id);
-    if (!d) { await returnFromCheckIn(tab); continue; }
+    let d = dwellByTab.get(tab.id);
+    if (!d) {
+      const saved = (await savedCheckInForTab(tab)).saved || {};
+      const back = safeReturnUrl(saved.url || "");
+      if (!back) { await returnFromCheckIn(tab); continue; }
+      const host = W.hostOf(back);
+      d = { since: now, site: W.registrableDomain(host) || host, page: back, host, url: back, title: saved.title || "",
+            lastSeen: now, askedAt: 0, askedPage: "", verdict: null, verdictPage: "", verdictAt: 0,
+            shownAt: now, answered: "", offTrack: 0, followSince: 0, followShown: false, chat: false };
+      dwellByTab.set(tab.id, d);
+    }
     if (active && tab.id === active.id) d.lastSeen = now;
     seen.add(tab.id);
     await runCheckPlan(tab, d, prefs);
   }
+  await saveDwellStore();
   if (!active || seen.has(active.id)) return;
   if (isPrivateTab(active)) return;            // no check-ins or strikes from private windows
   const url = active.url || "";
@@ -3842,6 +4237,7 @@ async function tickCheckInOnce() {
   if (stepped.reset && prev) await clearCheckIn(active.id);
   dwellByTab.set(active.id, stepped.dwell);
   await runCheckPlan(active, stepped.dwell, prefs);
+  await saveDwellStore();
 }
 
 const chatByTab = new Map();
@@ -3992,7 +4388,7 @@ async function cmdOnboardingApply(msg) {
     cacheDistractions: sug.cacheDistractions === true,
     /* Moods and breaks from the setup questions. Budget is recorded only for now. */
     moods: Object.assign({}, cur.moods || {}, { gamer: sug.moodGamer === true, budget: sug.moodBudget === true }),
-    breakStyle: ["autopilot", "rhythm", "self"].includes(sug.breakStyle) ? sug.breakStyle : "autopilot",
+    breakStyle: sug.breakStyle === "rhythm" ? "rhythm" : "autopilot",
     autopilotMode: ["quiet", "loud", "off"].includes(sug.autopilotMode) ? sug.autopilotMode : "off",
     autopilotDrift: ["short", "medium", "long"].includes(sug.autopilotDrift) ? sug.autopilotDrift : "medium",
     rhythmWork: Number(sug.rhythmWork) || 50,
@@ -4090,8 +4486,22 @@ let chatTimer = null;
 function syncCheckTimer(prefs) {
   const on = W.checkInEnabled(prefs);
   if (on && !checkTimer) checkTimer = setInterval(() => { tickCheckIn().catch(() => {}); }, 5000);
+  if (on) {
+    try { browser.alarms.create(CHECK_ALARM, { periodInMinutes: 1 }); } catch (e) { /* no alarms */ }
+  }
   if (!on && checkTimer) { clearInterval(checkTimer); checkTimer = null; dwellByTab.clear(); }
+  if (!on) {
+    try { browser.alarms.clear(CHECK_ALARM); } catch (e) { /* none */ }
+    dwellByTab.clear();
+    browser.storage.local.remove(DWELL_KEY).catch(() => {});
+  }
 }
+try {
+  if (browser.idle && browser.idle.onStateChanged) {
+    browser.idle.setDetectionInterval(60);
+    browser.idle.onStateChanged.addListener(state => { noteIdleState(state).catch(() => {}); });
+  }
+} catch (e) { /* no idle API */ }
 
 loadSetup().catch(() => {});
 migrateOpinionList().catch(() => {});
@@ -4100,13 +4510,14 @@ loadVacation().then(() => settleVacation()).then(() => scheduleVacationAlarm()).
 loadPrefs().then(prefs => {
   syncCheckTimer(prefs);
   if (!chatTimer) chatTimer = setInterval(() => { tickChatScreen().catch(() => {}); }, 5000);
+  tickCheckIn().catch(() => {});
 }).catch(() => {});
 
 if (typeof globalThis.__lumiExpose === "function") globalThis.__lumiExpose({
   maybeSimilar, fireCoverWatchdog,
   seedDwell(id, d) { dwellByTab.set(id, d); },
   noteForcedClose(rec) { lastForcedClose = rec; },
-  tickCheckIn, tickChatScreen, presentCheckIn, loadStrikes, vacationCheckSearches,
+  tickCheckIn, tickChatScreen, presentCheckIn, loadStrikes, noteIdleState, vacationCheckSearches,
   settleVacation, startVacation, vacationCloseDistractions, labelIfStill,
   vacationLabels, checkInQueue, verdictMemo, sessionEnded, checkPreSessionTab, preSession, sweep, judge,
   getVacation() { return vacationCache; }

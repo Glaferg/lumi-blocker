@@ -189,10 +189,9 @@
         final.cacheDistractions = v === "save";
       }));
     } else if (c.control === "breaks") {
-      p.appendChild(chips(["autopilot", "rhythm", "self"], final.breakStyle, v => v === "autopilot" ? "Suggest them" : v === "rhythm" ? "Steady rhythm" : "My own breaks", v => {
+      p.appendChild(chips(["autopilot", "rhythm"], final.breakStyle === "rhythm" ? "rhythm" : "autopilot", v => v === "autopilot" ? "Suggest them" : "Steady rhythm", v => {
         final.breakStyle = v;
-        if (v === "self" && final.moodGamer) final.breakStyle = "autopilot";
-        final.autopilotMode = final.breakStyle === "self" ? "off" : (final.moodGamer ? "loud" : "quiet");
+        final.autopilotMode = final.moodGamer ? "loud" : "quiet";
       }));
       if (final.breakStyle === "rhythm") {
         p.appendChild(chips([25, 45, 50, 90], final.rhythmWork, v => v + " on", v => { final.rhythmWork = v; }));

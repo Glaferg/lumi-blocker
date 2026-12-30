@@ -185,8 +185,7 @@
       prompt: "How do you like your breaks?",
       options: [
         { id: "autopilot", label: "Let Lumi suggest them when I start to fade", reply: "I'll watch for that moment and offer one." },
-        { id: "rhythm", label: "A steady rhythm", reply: "A steady beat, then." },
-        { id: "self", label: "I'll take them myself", reply: "Of course. You know your rhythm." }
+        { id: "rhythm", label: "A steady rhythm", reply: "A steady beat, then." }
       ]
     },
     {
@@ -374,14 +373,13 @@
     const gamer = (answers.drive === "gamer" || answers.drive === "both") && answers.tease !== "kind";
     const budget = answers.drive === "budget" || answers.drive === "both";
     const drift = STANDARD_RHYTHM[answers.drift] ? answers.drift : "medium";
-    let style = answers.breaks === "rhythm" || answers.breaks === "self" ? answers.breaks : (answers.breaks === "autopilot" ? "autopilot" : null);
-    let kept = false;
-    if (style === "self" && (gamer || budget)) { style = "autopilot"; kept = true; }
+    let style = answers.breaks === "rhythm" ? "rhythm" : (answers.breaks === "autopilot" || answers.breaks === "self" ? "autopilot" : null);
+    let kept = answers.breaks === "self" && (gamer || budget);
     const fixed = { "25": [25, 5], "50": [50, 10], "90": [90, 20] }[answers.rhythm] || STANDARD_RHYTHM[drift];
     return {
       moodGamer: gamer, moodBudget: budget, autopilotDrift: drift,
       breakStyle: style || "autopilot",
-      autopilotMode: style === null ? "off" : style === "self" ? "off" : gamer ? "loud" : "quiet",
+      autopilotMode: style === null && answers.breaks !== "self" ? "off" : gamer ? "loud" : "quiet",
       rhythmWork: fixed[0], rhythmRest: fixed[1], breaksKept: kept
     };
   }
@@ -447,8 +445,7 @@
       return "A brief pause can help you catch yourself. You can switch this off.";
     }
     if (answers.breaks) {
-      const lines = s.breakStyle === "self" ? ["You'll take breaks your own way.", "You said you like to take them yourself."]
-        : s.breakStyle === "rhythm" ? ["A steady rhythm: " + s.rhythmWork + " on, " + s.rhythmRest + " off. Breaks are always skippable.", "I'll offer each break right on the beat."]
+      const lines = s.breakStyle === "rhythm" ? ["A steady rhythm: " + s.rhythmWork + " on, " + s.rhythmRest + " off. Breaks are always skippable.", "I'll offer each break right on the beat."]
         : ["I'll suggest a break when you start to fade. You can always skip one.", "I'll start at " + s.rhythmWork + " minutes and learn your rhythm over a couple of weeks."];
       if (s.breaksKept) lines[0] = "Gamer and Budget run on Lumi's breaks, so I'll keep a gentle rhythm going. You can always skip one.";
       cards.push({ id: "breaks", lines, control: "breaks" });

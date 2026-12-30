@@ -5,8 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const M = require("../extension/moods-logic.js");
 const p50 = { work: 50, rest: 10 };
-const gaps = []; for (let f = 0; f < 50; f += 10) gaps.push({ from: f, to: f + 9 });
-const heavy = { length: 50, idle: gaps };
+const heavy = { length: 50, idle: [{ from: 0, to: 9 }, { from: 10, to: 19 }, { from: 20, to: 29 }] };
 
 test("ready: work types give progressively more generous quiet cutoffs", () => {
   assert.deepStrictEqual([M.WORK_TYPES.screen.quiet, M.WORK_TYPES.screen.quietOk], [0.25, 0.4]);

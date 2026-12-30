@@ -141,6 +141,17 @@ test("close mode: first close opens the message tab with the button, later close
   assert.strictEqual(msgTabs().length, 1, "no second message tab");
 });
 
+test("soft-cover: Not a distraction on the message page lifts the held cover", async () => {
+  const boot = bootEnv({ prefs: { distractingTabAction: "soft" } });
+  await settle(boot);
+  boot.known.set(51, { id: 51, url: "https://www.reddit.com/r/aww", title: "aww", status: "complete", active: true });
+  await send(boot, { cmd: "start", minutes: 30 });
+  assert.ok(held(boot, 51));
+  await send(boot, { cmd: "not-distraction", url: "https://www.reddit.com/r/aww", sameTab: true }, { tab: { id: 51 } });
+  assert.strictEqual(held(boot, 51), undefined, "hold cleared without a separate liftCover flag");
+  assert.strictEqual(boot.known.get(51).url, "https://www.reddit.com/r/aww");
+});
+
 test("soft-cover: Ctrl+Alt+S lifts the held cover and keeps the page", async () => {
   const boot = bootEnv({ prefs: { distractingTabAction: "soft" } });
   await settle(boot);

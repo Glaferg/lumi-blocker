@@ -664,18 +664,18 @@ async function renderMoods(note) {
   let mo = null;
   try { mo = await api.runtime.sendMessage({ cmd: "autopilot-moods" }); } catch (e) { mo = null; }
   if (!mo || !mo.moods || !mo.rhythm || !document.getElementById("moods")) return;
-  const style = mo.autopilotMode === "off" ? "self" : mo.breakStyle;
-  document.getElementById("autopilot-on").checked = style === "autopilot";
-  document.getElementById("breaks-self").checked = style === "self";
+  const breaksOn = mo.autopilotMode === "quiet" || mo.autopilotMode === "loud";
+  const shown = mo.breakStyle === "rhythm" || !breaksOn ? "rhythm" : "autopilot";
+  document.getElementById("autopilot-on").checked = shown === "autopilot";
   const m = document.querySelector('#break-style input[name="autopilot-mode"][value="' + (mo.autopilotMode === "loud" ? "loud" : "quiet") + '"]'); if (m) m.checked = true;
-  document.getElementById("rhythm-row").hidden = style !== "rhythm";
+  document.getElementById("rhythm-row").hidden = shown !== "rhythm";
   const sg = document.getElementById("rhythm-suggest"), os_ = mo.overallSuggestion;
-  sg.hidden = style !== "rhythm" || !os_;
+  sg.hidden = shown !== "rhythm" || !os_;
   if (os_) sg.textContent = os_.learned
     ? "Autopilot's suggestion, from your overall rhythm: " + os_.work + " minutes work, " + os_.rest + " minutes break."
     : "Autopilot's suggestion (a starting point until it learns your rhythm): " + os_.work + " minutes work, " + os_.rest + " minutes break.";
-  document.getElementById("loud-row").hidden = style === "self";
-  document.getElementById("drift-row").hidden = style !== "autopilot";
+  document.getElementById("loud-row").hidden = !breaksOn;
+  document.getElementById("drift-row").hidden = shown !== "autopilot";
   document.getElementById("autopilot-drift").value = mo.drift;
   if (document.activeElement !== document.getElementById("rhythm-work")) document.getElementById("rhythm-work").value = String(mo.rhythm.work);
   if (document.activeElement !== document.getElementById("rhythm-rest")) document.getElementById("rhythm-rest").value = String(mo.rhythm.rest);
@@ -699,9 +699,8 @@ async function sendBreaks(style) {
 }
 if (document.getElementById("moods")) {
   document.getElementById("autopilot-on").addEventListener("change", e => sendBreaks(e.target.checked ? "autopilot" : "rhythm"));
-  document.getElementById("breaks-self").addEventListener("change", e => sendBreaks(e.target.checked ? "self" : "autopilot"));
   for (const el of document.querySelectorAll('#loud-row input, #rhythm-work, #rhythm-rest')) el.addEventListener("change", () =>
-    sendBreaks(document.getElementById("breaks-self").checked ? "self" : document.getElementById("autopilot-on").checked ? "autopilot" : "rhythm"));
+    sendBreaks(document.getElementById("autopilot-on").checked ? "autopilot" : "rhythm"));
   document.getElementById("break-audio").addEventListener("change", e => api.runtime.sendMessage({ cmd: "autopilot-break-audio", value: e.target.value }));
   document.getElementById("autopilot-drift").addEventListener("change", e => api.runtime.sendMessage({ cmd: "autopilot-set", drift: e.target.value }));
   for (const [id, name] of [["mood-gamer", "gamer"], ["mood-stats", "stats"], ["mood-zen", "zen"], ["mood-zen-keep", "zenKeepAutopilot"]])

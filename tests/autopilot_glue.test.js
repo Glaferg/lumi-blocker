@@ -94,13 +94,15 @@ test("autopilot glue: attempts bunching up after a while suggest an early break"
 test("autopilot words: warm, short, one physical action, no banned words", () => {
   const lines = [];
   for (const k of ["due", "fading", "again", "onBreak", "back"]) lines.push(COPY[k].title, COPY[k].line);
-  lines.push(COPY.take(10), COPY.skip, COPY.popupOffer, COPY.popupOnBreak);
+  lines.push(COPY.take(10), COPY.skip, COPY.popupOffer, COPY.popupOfferRhythm, COPY.popupOnBreak, COPY.dueRhythm.title, COPY.dueRhythm.line);
   for (const l of lines) {
     assert.ok(l.split(/\s+/).length < 25, l);
     assert.ok(!OB.BANNED.test(l), "banned word: " + l);
     assert.ok(!/\b(lost|wasted|minutes? left|late|behind|fail)/i.test(l), l);
   }
   for (const k of ["due", "fading", "again", "onBreak"]) assert.match(COPY[k].line, /\b(stand|stretch|step|walk|roll|steps|glass|breath)/i, k);
+  assert.strictEqual(COPY.popupOfferRhythm, "Your scheduled break is now!");
+  assert.match(COPY.popupOffer, /Lumi suggests/);
 });
 
 test("autopilot UI: Lumi colours, gentle fade-in, no jet black", () => {
