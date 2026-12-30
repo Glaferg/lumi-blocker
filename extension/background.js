@@ -545,7 +545,7 @@ function takeExceptionHint() {
 async function loadWatch() {
   watchCache = (await browser.storage.local.get(WATCH_KEY))[WATCH_KEY] || null;
   if (watchCache && Array.isArray(watchCache.exceptions)) {
-    const next = cleanedExceptions(watchCache.exceptions);
+    const next = W.dropWholeSearchExceptions(cleanedExceptions(watchCache.exceptions));
     if (next !== watchCache.exceptions) {
       watchCache = Object.assign({}, watchCache, { exceptions: next });
       await saveWatch(watchCache);
@@ -2308,7 +2308,7 @@ async function cmdWatch(a) {
 async function loadSettings() {
   const s = (await browser.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || null;
   if (!s || !Array.isArray(s.exceptions)) return s;
-  const nextEx = cleanedExceptions(s.exceptions);
+  const nextEx = W.dropWholeSearchExceptions(cleanedExceptions(s.exceptions));
   if (nextEx === s.exceptions) return s;
   const next = Object.assign({}, s, { exceptions: nextEx });
   await saveSettings(next);
@@ -3502,7 +3502,6 @@ async function saveDwellStore() {
   try { await browser.storage.local.set({ [DWELL_KEY]: dwellSnapshot() }); } catch (e) { /* ignore */ }
 }
 async function restoreDwellStore() {
-  if (dwellRestored) return;
   dwellRestored = true;
   try {
     const stored = (await browser.storage.local.get(DWELL_KEY))[DWELL_KEY] || {};
@@ -3777,6 +3776,7 @@ async function pauseCheckInsForSession() {
     await returnFromCheckIn(tab);
   }
   if (dwellByTab.size) { dwellByTab.clear(); }
+  try { await browser.storage.local.remove(DWELL_KEY); } catch (e) { /* ignore */ }
 }
 
 async function clearCheckIn(id) {
@@ -3885,7 +3885,7 @@ async function tickCheckInOnce() {
     await dismissOpenCheckIns();
     return;  // check-ins are off on vacation
   }
-  if (W.checkInsPaused(watchCache, Date.now())) { await pauseCheckInsForSession(); return; }
+  if (W.checkInsPaused(watchCache, Date.now())) { await loadStrikes(); await pauseCheckInsForSession(); return; }
   const active = await activeTab();
   let tabs = [];
   try { tabs = await browser.tabs.query({}); } catch (e) { tabs = []; }
@@ -4202,6 +4202,7 @@ loadVacation().then(() => settleVacation()).then(() => scheduleVacationAlarm()).
 loadPrefs().then(prefs => {
   syncCheckTimer(prefs);
   if (!chatTimer) chatTimer = setInterval(() => { tickChatScreen().catch(() => {}); }, 5000);
+  tickCheckIn().catch(() => {});
 }).catch(() => {});
 
 if (typeof globalThis.__lumiExpose === "function") globalThis.__lumiExpose({

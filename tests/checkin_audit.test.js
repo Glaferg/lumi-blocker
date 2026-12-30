@@ -453,6 +453,52 @@ test("saved I'll take my breaks myself migrates to quiet Autopilot", async () =>
   assert.strictEqual(b.store.prefs.autopilotMode, "quiet");
 });
 
+test("a session dismisses an open check-in without a strike, and a new session resets strikes", async () => {
+  const now = Date.now();
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store.checkinStrikes = { count: 2, session: 0 };
+  b.known.set(3, { id: 3, active: true, url: CHECKIN + "3", title: "Check-in", windowId: 1 });
+  b.store["checkin:3"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.store.checkinDwell = { 3: { site: "comic.test", url: "https://comic.test/stay", shownAt: now, answered: "" } };
+  b.store.watch = { active: true, startedAt: now, endsAt: now + 30 * 60000, patterns: ["reddit.com"], exceptions: [], similar: true, recent: [] };
+  await send(b, { cmd: "popup-status" });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(b.known.get(3).url, "https://comic.test/stay", "session returns the check-in page");
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0, "a new session resets strikes");
+  assert.strictEqual(b.store.checkinDwell, undefined, "pending dwell is cleared for the session");
+});
+
+test("a due check-in does not fire while a focus session is running", async () => {
+  const now = Date.now();
+  const b = boot();
+  await settle(b);
+  b.store.watch = { active: true, startedAt: now - 1000, endsAt: now + 30 * 60000, patterns: [], exceptions: [], similar: true, recent: [] };
+  await send(b, { cmd: "popup-status" });
+  b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 20 * 60000, lastSeen: now, shownAt: 0, answered: "",
+                           verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now });
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(wentTo(b, 3), undefined);
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
+});
+
+test("idle while a check-in is due spends no strike", async () => {
+  const now = Date.now();
+  const b = boot({ store: { prefs: { level: "thorough", checkInOn: true, checkInMinutes: 10, followUpMinutes: 5, strikeLimit: 2, defaultMinutes: 15 } } });
+  await settle(b);
+  b.known.set(3, { id: 3, active: true, url: CHECKIN + "3", title: "Check-in", windowId: 1 });
+  b.store["checkin:3"] = { url: "https://comic.test/stay", title: "Stay" };
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 20 * 60000, shownAt: now - 6 * 60000, answered: "", lastSeen: now });
+  await b.exposed.noteIdleState("idle");
+  await b.exposed.tickCheckIn();
+  assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
+  assert.strictEqual(b.known.get(3).url, CHECKIN + "3", "the prompt stays up while idle");
+});
+
 test("a watch that ended while the browser was closed is cleared on the next wake", async () => {
   const now = Date.now();
   const b = boot({

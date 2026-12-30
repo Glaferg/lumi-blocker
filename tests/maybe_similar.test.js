@@ -689,7 +689,7 @@ test("a root exception does not stop the next session", async () => {
   const noted = await send(boot, { cmd: "not-distraction", url: "https://duckduckgo.com/?q=cats" });
   assert.strictEqual(noted.exception, "duckduckgo.com?q=cats", JSON.stringify(noted));
   assert.ok(boot.store.settings.exceptions.includes("duckduckgo.com?q=cats"), JSON.stringify(boot.store.settings.exceptions));
-  assert.ok(boot.store.settings.exceptions.includes("duckduckgo.com"), "keeps the existing whole-site allow");
+  assert.ok(!boot.store.settings.exceptions.includes("duckduckgo.com"), "a bare search host is dropped so it cannot allow every query");
   const root = await send(boot, { cmd: "not-distraction", url: "http://home.test/" });
   assert.strictEqual(root.ok, false, JSON.stringify(root));
   assert.ok(!boot.store.settings.exceptions.includes("home.test"), JSON.stringify(boot.store.settings.exceptions));

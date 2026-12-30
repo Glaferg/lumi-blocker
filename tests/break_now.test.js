@@ -83,6 +83,34 @@ test("pause button: an overstayed break (still away when its time is up) nags an
   assert.strictEqual(M.liveBeatBoo({ rec: { length: 1, overstayBoo: true }, plan: { work: 50, rest: 10 } }, {}), true);
 });
 
+test("leaving after the break timer still nags once the grace passes", async () => {
+  const b = boot();
+  const t0 = Date.parse("2027-01-05T14:00:00");
+  b.sb.watchCache = { active: true, startedAt: t0, endsAt: t0 + 180 * MIN };
+  await b.sb.autopilotTick(t0);
+  await b.sb.autopilotBreakEarly(t0 + 20 * MIN);
+  const end = b.sb.apState.live.onBreak.endsAt;
+  await b.sb.autopilotTick(end + 1000);
+  assert.ok(!b.sb.apState.live.onBreak, "break ended while the person was still here");
+  assert.ok(b.sb.apState.live.breakIdleWatch, "overstay watch starts even if they were at the computer");
+  b.sb.apIdleSince = end + 2000;
+  await b.sb.autopilotTick(end + 2 * MIN + 3000);
+  assert.strictEqual(b.sb.apState.live.overstayBoo, true);
+});
+
+test("fixed rhythm offers a break only when the work stretch is due", async () => {
+  const b = boot({ breakStyle: "rhythm", rhythmWork: 25, rhythmRest: 5, autopilotMode: "quiet" });
+  const t0 = Date.parse("2027-01-05T14:00:00");
+  b.sb.watchCache = { active: true, startedAt: t0, endsAt: t0 + 180 * MIN };
+  await b.sb.autopilotTick(t0);
+  b.sb.autopilotNoteAttempt(1);
+  b.sb.autopilotNoteAttempt(1);
+  const early = await b.sb.autopilotTick(t0 + 20 * MIN);
+  assert.strictEqual(early.pending, null, "no fade suggestion on a fixed rhythm");
+  const due = await b.sb.autopilotTick(t0 + 25 * MIN);
+  assert.strictEqual(due.pending && due.pending.reason, "due");
+});
+
 test("pause button: a break that ends with the person at the computer does not nag", async () => {
   const b = boot();
   const t0 = Date.parse("2027-01-05T14:00:00");

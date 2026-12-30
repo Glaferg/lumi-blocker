@@ -185,7 +185,7 @@ async function autopilotTick(now) {
       const wasIdle = !!(live.onBreak.idleFrom || apIdleSince);
       const endedAt = live.onBreak.endsAt;
       await apEndBreak(now);
-      if (wasIdle && apState.live) apState.live.breakIdleWatch = endedAt;   // still away: watch for an overstay
+      if (apState.live) apState.live.breakIdleWatch = endedAt;   // watch for leaving after the timer, even if they were here at the end
     }    await apSave();
     return autopilotStatus(now);
   }
@@ -199,7 +199,9 @@ async function autopilotTick(now) {
   }
   if (!live.pending) {
     const m = apMin(live, now);
-    const sg = AP.suggestNow(live, m, live.plan, apState.profile);
+    const sg = (live.plan && live.plan.source === "fixed")
+      ? (m >= live.plan.work && !(live.suggestions || []).length ? { reason: "due" } : null)
+      : AP.suggestNow(live, m, live.plan, apState.profile);
     if (sg) {
       live.suggestions.push(Math.round(m));
       live.pending = { reason: sg.reason, at: now };

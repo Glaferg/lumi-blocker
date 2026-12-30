@@ -60,6 +60,9 @@ test("settings: Gamer end screen after X minutes (default 20), Breaks autopilot 
   assert.ok(!/breaks-self|I'll take my breaks myself/.test(o));
   assert.match(ext("background.js"), /: 20,/);
 });
+test("popup refreshes Autopilot and Gamer while it stays open", () => {
+  assert.match(ext("popup-autopilot.js"), /setInterval\(\(\) => \{ render\(\); renderMoods\(\); \}, 1000\)/);
+});
 test("break muting: only tabs Lumi muted are unmuted", () => {
   const a = ext("autopilot.js");
   assert.match(a, /if \(!t\.audible \|\| \(t\.mutedInfo && t\.mutedInfo\.muted\)\) continue;/);

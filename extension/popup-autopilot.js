@@ -65,4 +65,5 @@
     renderMoods(); render();
   });
   renderMoods();
+  setInterval(() => { render(); renderMoods(); }, 1000);
 })();
