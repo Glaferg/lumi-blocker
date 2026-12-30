@@ -1532,7 +1532,7 @@
   };
 
   const api = {
-    PROTECTED, APPROVAL_TTL_MS, mergeSettings, makePayload, parsePayload, applyApproved, MIN_MINUTES, MAX_MINUTES,
+    PROTECTED, APPROVAL_TTL_MS, mergeSettings, makePayload, parsePayload, applyApproved, MIN_MINUTES, MAX_MINUTES, CHECKIN_AWAY_MS,
     DEFAULT_MINUTES, STOP_FLOOR_MS, HAPPY_FRACTION, LEVELS, PRESETS, normalizePattern, normalizePatterns,
     hostMatches, listedPage, listedUrl, isAuthHost, exceptionCovers, pageException, greylistException, urlMatches, hostOf, isLocalHost,
     semanticCandidate, recordClose, isActive, planStart, planStop,

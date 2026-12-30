@@ -283,7 +283,7 @@ test("a failed check-in page spends no strike (only No or no response do)", asyn
   const d = {};
   await assert.rejects(() => b.exposed.presentCheckIn(tab, d, tab.url, tab.title));
   assert.strictEqual((b.store.checkinStrikes || {}).count || 0, 0);
-  assert.ok(d.shownAt > 0);
+  assert.ok(!d.shownAt, "a failed open does not leave the prompt marked as showing");
   assert.notStrictEqual(wentTo(b, 4), CHECKIN + "4");
 });
 
@@ -307,7 +307,8 @@ test("vacation and a lost dwell both leave the check-in page", async () => {
   lost.known.set(4, { id: 4, active: true, url: CHECKIN + "4", title: "Check-in", windowId: 1 });
   lost.store["checkin:4"] = { url: "https://comic.test/reload", title: "Reload" };
   await lost.exposed.tickCheckIn();
-  assert.strictEqual(lost.known.get(4).url, "https://comic.test/reload");
+  assert.strictEqual(lost.known.get(4).url, CHECKIN + "4", "a saved prompt stays up after the dwell is lost");
+  assert.ok(lost.store["checkin:4"]);
 });
 
 test("closing the check-in tab drops its saved page", async () => {
@@ -393,4 +394,72 @@ test("no response to a check-in adds a strike; Yes on an on-track site adds none
   assert.strictEqual(yes.ok, true);
   assert.strictEqual(b.store.checkinStrikes.count, 2);
   assert.ok(!b.store.watch.active, "Yes never starts a session");
+});
+
+test("a second No click spends no extra strike", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1 });
+  b.store["checkin:4"] = { url: "https://comic.test/1", title: "Comic" };
+  const first = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
+  assert.strictEqual(first.ok, true);
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+  b.known.set(4, { id: 4, url: CHECKIN + "4", title: "Check-in", windowId: 1 });
+  const second = await send(b, { cmd: "checkin-answer", answer: "no" }, { tab: { id: 4 } });
+  assert.strictEqual(second.ok, false);
+  assert.strictEqual(b.store.checkinStrikes.count, 1);
+});
+
+test("dwell survives a background reload so a due check-in is not lost", async () => {
+  const now = Date.now();
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  b.store.checkinDwell = {
+    3: { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay", host: "comic.test",
+         since: now - 11 * 60000, lastSeen: now - 1000, askedAt: now - 25000, askedPage: "https://comic.test/stay",
+         verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000,
+         shownAt: 0, answered: "", followSince: 0, followShown: false }
+  };
+  b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  await b.exposed.tickCheckIn();
+  assert.match(String(wentTo(b, 3) || b.known.get(3).url), /checkin\.html/);
+});
+
+test("idle pauses check-ins and a long idle starts the stay over", async () => {
+  const b = boot();
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  const now = Date.now();
+  b.exposed.seedDwell(3, { site: "comic.test", url: "https://comic.test/stay", page: "https://comic.test/stay",
+                           since: now - 11 * 60000, lastSeen: now, shownAt: 0, answered: "",
+                           askedAt: now - 25000, askedPage: "https://comic.test/stay",
+                           verdict: { decision: "close", confidence: 0.95 }, verdictPage: "https://comic.test/stay", verdictAt: now - 20000 });
+  b.known.set(3, { id: 3, active: true, url: "https://comic.test/stay", title: "Stay", windowId: 1 });
+  await b.exposed.noteIdleState("idle");
+  await b.exposed.tickCheckIn();
+  assert.strictEqual(wentTo(b, 3), undefined, "no prompt while the computer is idle");
+  await b.exposed.noteIdleState("active");
+  await b.exposed.tickCheckIn();
+  assert.match(String(wentTo(b, 3) || ""), /checkin\.html/, "the due prompt shows after a short idle");
+});
+
+test("saved I'll take my breaks myself migrates to quiet Autopilot", async () => {
+  const b = boot({ store: { prefs: { level: "balanced", breakStyle: "self", autopilotMode: "off" } } });
+  await settle(b);
+  await send(b, { cmd: "popup-status" });
+  assert.strictEqual(b.store.prefs.breakStyle, "autopilot");
+  assert.strictEqual(b.store.prefs.autopilotMode, "quiet");
+});
+
+test("a watch that ended while the browser was closed is cleared on the next wake", async () => {
+  const now = Date.now();
+  const b = boot({
+    store: { watch: { active: true, startedAt: now - 120 * 60000, endsAt: now - 1000, patterns: ["reddit.com"], exceptions: [], similar: true, recent: [], notified: false } }
+  });
+  await settle(b);
+  const st = await send(b, { cmd: "popup-status" });
+  assert.strictEqual(st.active, false);
+  assert.strictEqual(b.store.watch.active, false);
 });
