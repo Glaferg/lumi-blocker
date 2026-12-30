@@ -30,7 +30,7 @@ test("no installer or binary ships inside the add-on", () => {
 });
 
 test("private tabs are guarded at every place Lumi judges, logs or saves", () => {
-  const src = fs.readFileSync(path.join(EXT, "background.js"), "utf8");
+  const src = require("./bg-source").backgroundSource();
   assert.match(src, /function isPrivateTab\(tab\) \{ return !!\(tab && tab\.incognito\); \}/);
   for (const fn of ["maybeSimilar", "labelIfStill", "vacationCloseDistractions", "tickCheckInOnce", "tickChatScreen",
                     "cmdMarkSignal", "cmdImDistracted", "cmdNotDistractionShortcut", "closeTabsForWatch", "vacationCheckSearches"]) {

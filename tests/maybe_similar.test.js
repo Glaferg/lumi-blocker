@@ -108,7 +108,7 @@ test("maybeSimilar runs with a non-empty Opinion list at every level and logs th
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-checkins.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   await new Promise(r => setTimeout(r, 40));
@@ -295,7 +295,7 @@ function bootThorough(reply, opts) {
     __lumiExpose(api) { exposed = api; }
   };
   vm.createContext(sandbox);
-  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "background.js"]) {
+  for (const name of ["watch-logic.js", "similar-logic.js", "calibration-logic.js", "focus-logic.js", "judge-queue.js", "distraction-cache.js", "bg-bus.js", "bg-checkins.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, name), "utf8"), sandbox, { filename: name });
   }
   api.exposed = exposed;

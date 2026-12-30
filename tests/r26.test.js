@@ -242,7 +242,7 @@ test("AI chats stay trusted and a page mark stays on that page", () => {
   assert.strictEqual(W.noteAccessAsk(second, "settings").ask, true);
   const html = fs.readFileSync(path.join(ROOT, "extension/options.html"), "utf8");
   const popup = fs.readFileSync(path.join(ROOT, "extension/popup.js"), "utf8");
-  const bg = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
+  const bg = require("./bg-source").backgroundSource();
   assert.ok(html.includes("On distracting AI chats"));
   assert.ok(html.includes("Before search engine results"));
   assert.ok(!popup.includes("chat.openai.com"));

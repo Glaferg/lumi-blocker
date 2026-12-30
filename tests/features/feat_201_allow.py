@@ -24,7 +24,11 @@ def main():
     build = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("REPO", "."))
     home = sys.argv[3] if len(sys.argv) > 3 else os.environ.get("HOME", "")
     key = sys.argv[4] if len(sys.argv) > 4 else os.environ.get("LUMI_TEST_KEY", "")
-    bg = (build / "extension" / "background.js").read_text(errors="ignore") if (build / "extension" / "background.js").exists() else ""
+    bg = ""
+    for name in ("background.js", "bg-checkins.js"):
+        p = build / "extension" / name
+        if p.exists():
+            bg += p.read_text(errors="ignore")
     if "allowFromCheckIn" not in bg:
         out("SKIP feat_201_allow: not a 2.0.1 allow-list build"); return 0
     ff = os.environ.get("FIREFOX_BIN", "")
