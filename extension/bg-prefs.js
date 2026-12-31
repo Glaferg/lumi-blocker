@@ -53,6 +53,7 @@ async function loadPrefs() {
     rhythmRest: Number.isFinite(Number(p.rhythmRest)) && p.rhythmRest >= 1 && p.rhythmRest <= 30 ? Number(p.rhythmRest) : 10,
     lastWorkType: ["screen", "mixed", "paper"].includes(p.lastWorkType) ? p.lastWorkType : "screen",
     gamerMinMinutes: Number.isFinite(Number(p.gamerMinMinutes)) && Number(p.gamerMinMinutes) >= 5 && Number(p.gamerMinMinutes) <= 180 ? Number(p.gamerMinMinutes) : 20,
+    hurryUpCountdown: p.hurryUpCountdown === true,
     /* "Rate my focus after sessions": off unless chosen; a personal test build may default it on. */
     rateFocus: typeof p.rateFocus === "boolean" ? p.rateFocus
       : !!(globalThis.LUMI_BUILD_DEFAULTS && globalThis.LUMI_BUILD_DEFAULTS.rateFocus)

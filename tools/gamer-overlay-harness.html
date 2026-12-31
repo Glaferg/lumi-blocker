@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumi hurry-up overlay harness</title>
+<style>
+html,body{margin:0;height:100%;background:#F1EFE7;color:#343944;font:16px/1.5 Inter,sans-serif}
+.page{padding:48px 64px;max-width:920px}
+h1{font-size:42px;margin:0 0 12px}
+p{font-size:20px}
+.tabbar{height:42px;background:#D0CDC4;display:flex;align-items:end;padding:0 16px;gap:8px}
+.tab{background:#F0EEE7;padding:8px 16px;border-radius:8px 8px 0 0}
+</style>
+</head>
+<body>
+<div class="tabbar"><div class="tab">Classical mechanics — notes</div><div class="tab">A tiny train through mountain villages</div></div>
+<main class="page">
+  <h1>Small oscillations</h1>
+  <p>The page underneath stays readable so the work tab is easy to find. This harness forces the hurry-up overlay on for screenshots.</p>
+  <p>Lecture notes · The simple pendulum. For a conservative system, small displacements from a stable equilibrium lead to simple harmonic motion.</p>
+</main>
+<script>
+const params = new URLSearchParams(location.search);
+const phase = params.get("state") || "countdown";
+const now = Date.now();
+const states = {
+  countdown: { ready: true, phase: "countdown", visual: "countdown", fraction: 0.64, combo: 7, remainingMs: 6400, reducedMotion: false, still: true },
+  urgent: { ready: true, phase: "countdown", visual: "urgent", fraction: 0.13, combo: 7, remainingMs: 1300, reducedMotion: false, still: true },
+  ok: { ready: true, phase: "recovered", visual: "ok", fraction: 1, combo: 7, remainingMs: 0, reducedMotion: false, still: true },
+  lost: { ready: true, phase: "lost", visual: "lost", fraction: 0, combo: 7, followup: true, dismissReady: true, reducedMotion: false, still: true },
+  reduced: { ready: true, phase: "countdown", visual: "reduced", fraction: 0.13, combo: 7, remainingMs: 1300, reducedMotion: true, still: true }
+};
+const snap = states[phase] || states.countdown;
+window.LUMI_OVERLAY_HARNESS_STATE = snap;
+window.browser = {
+  runtime: {
+    sendMessage: async (msg) => {
+      if (msg && msg.cmd === "gamer-overlay-state") return snap;
+      return { ok: true };
+    },
+    onMessage: { addListener() {} }
+  }
+};
+window.chrome = window.browser;
+</script>
+<script src="../extension/gamer-overlay-content.js"></script>
+<script>
+/* Headless Firefox --screenshot can fire before the first paint; hold briefly. */
+const holdUntil = Date.now() + 200;
+while (Date.now() < holdUntil) { /* wait for overlay paint */ }
+</script>
+</body>
+</html>

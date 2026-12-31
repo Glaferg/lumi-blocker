@@ -49,6 +49,8 @@
       "bg-checkins.js",
       "autopilot.js",
       "bg-moods.js",
+      "gamer-overlay-logic.js",
+      "gamer-overlay.js",
       "background.js"
     ],
     "persistent": true

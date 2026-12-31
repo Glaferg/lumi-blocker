@@ -1667,6 +1667,12 @@ async function maybeSimilar(tab, opts) {
           confidence: v.confidence, category: v.category, words: v.words,
           pass: v.pass, originalUrl: v.originalUrl, originalTitle: v.originalTitle
         }]);
+        try {
+          const still = await browser.tabs.get(tab.id);
+          const stillUrl = (still && still.url) || "";
+          if (still && /^https?:/i.test(stillUrl) && !isOwnPage(stillUrl))
+            lumiEmit("page-judged", { tabId: tab.id, url: stillUrl, decision: "close", kept: true });
+        } catch (e) { /* closed outright: no overlay signal */ }
       } else if (v) {
         /* Logging only. It runs after the verdict, so it can never undo a cover or a close. */
         try {
@@ -2357,6 +2363,8 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const run = async () => {
     if (!msg || !msg.cmd) throw new Error("missing command");
     if (typeof msg.cmd === "string" && msg.cmd.indexOf("autopilot-") === 0 && typeof autopilotMessage === "function") return autopilotMessage(msg);
+    if (typeof msg.cmd === "string" && msg.cmd.indexOf("moods-") === 0 && globalThis.LumiMoodsGlue && typeof LumiMoodsGlue.hurryUpMessage === "function")
+      return LumiMoodsGlue.hurryUpMessage(msg);
     if (msg.cmd === "onboarding-state") {
       const ob = setupCache || await loadSetup();
       return { ok: true, setup: ob, done: setupDone(), prefs: await loadPrefs(), settings: await loadSettings(), sorter: await loadSorterRecord(),

@@ -7,6 +7,7 @@
   const AP = (typeof module !== "undefined" && module.exports) ? require("./autopilot-logic.js") : root.LumiAutopilot;
   const MOODS = ["gamer", "budget", "stats"];
   const BUDGET_READY = false;    // Budget is recorded from the survey, but has no screens yet.
+  const HURRY_UP_READY = false;  // Gamer hurry-up overlay is built, but not activated.
 
   /* Saved moods, plus a one-time move from the old planned checkboxes. */
   function cleanMoods(p) {
@@ -205,6 +206,7 @@
     const counts = { perfect: 0, streak: 0, good: 0, ok: 0, boo: 0 };
     let combo = 0, bestCombo = 0, beats = 0, points = 0, last = null, lastActive = null, pending = 0;
     const results = [];
+    const beatJudgments = [];
     const list = stretches || [];
     list.forEach((s, si) => {
       const mins = minuteSlips(s.rec, s.plan, workType);
@@ -260,6 +262,7 @@
         if (j === "perfect" && combo >= STREAK_AT) j = "streak";
         bestCombo = Math.max(bestCombo, combo);
         counts[j]++; beats++; points += WEIGHT[j]; last = j;
+        beatJudgments.push(j);
       }
       /* The stretch's own callout: its last beat's judgment, or the whole-stretch
        * share when the stretch was too short for a beat. */
@@ -273,8 +276,24 @@
     for (const s of list) for (const g of (s.rec.idle || [])) { const len = g.to - g.from; if (len > 0 && len <= AP.P.idleCreditMaxMin) quietMin += len; }
     for (const s of list) allMin += Math.floor(s.rec.length || 0);
     return { counts, beats, accuracy: Math.round(accuracy * 1000) / 1000, combo, bestCombo, fullCombo,
-             last: pending ? "pending" : last, pending, stretches: results, workType,
+             last: pending ? "pending" : last, pending, stretches: results, workType, beatJudgments,
              quietShare: allMin ? Math.round(quietMin / allMin * 1000) / 1000 : 0 };
+  }
+
+  /* After a hurry-up miss, live combo starts over from the next beat.
+   * Past beats stay in the session record; only the running combo changes. */
+  function comboAfterReset(judged, resetBeats) {
+    if (!judged) return 0;
+    if (resetBeats == null || !(resetBeats >= 0)) return judged.combo || 0;
+    const log = judged.beatJudgments || [];
+    if (log.length <= resetBeats) return 0;
+    let combo = 0;
+    for (let i = resetBeats; i < log.length; i++) {
+      const j = log[i];
+      if (j === "perfect" || j === "streak" || j === "good") combo++;
+      else combo = 0;
+    }
+    return combo;
   }
 
   const GRADES = ["F", "D", "C", "B", "A", "S", "S+"];
@@ -487,7 +506,7 @@
     return (history || []).map(h => (h.at === at ? Object.assign({}, h, { rating: r }) : h));
   }
 
-  const api = { MOODS, BUDGET_READY, cleanMoods, breakStyleOf, migrateBreakStyle, hasBreakMode, effective, setMood, setBreaks, endChain, COPY,
+  const api = { MOODS, BUDGET_READY, HURRY_UP_READY, cleanMoods, breakStyleOf, migrateBreakStyle, hasBreakMode, effective, setMood, setBreaks, endChain, COPY, comboAfterReset,
                 BEAT_MIN, BEATS_PER_STRETCH, beatLenOf, SLIP, WEIGHT, QUIET_OK_SHARE, WORK_TYPES, WORK_LABELS, workTypeOf, PAPER_HINT, SELF_COVER_MIN, minuteSlips, judgeShare, STREAK_AT, BAR, absoluteGrade, relativeGrade, BEAT_WORDS, liveBeatBoo, PERFECT_BREAK_FP, ALL_PERFECT_EXTRA, PERFECT_BREAK_USE_MAX, breakUsedMin, judgeSession, GRADES, durationBucket,
                 bucketLabel, grade, bestAt, BEST_TIERS, bestOf, isPerfectBreak, bonus, ENCOURAGE, BREAK_WORDS, summarize, addHistory, estimateFp, GRADE_SCORE, sessionsCsv, daysCsv, rateSession };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

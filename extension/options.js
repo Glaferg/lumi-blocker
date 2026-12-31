@@ -684,6 +684,9 @@ async function renderMoods(note) {
   const gm = document.getElementById("gamer-min");
   if (gm && document.activeElement !== gm) gm.value = String(mo.gamerMinMinutes || 20);
   const gr = document.getElementById("gamer-min-row"); if (gr) gr.hidden = !(mo.moods.gamer && !mo.moods.zen);
+  const hurryRow = document.getElementById("gamer-hurry-row");
+  const hurryReady = !!(globalThis.LumiMoods && LumiMoods.HURRY_UP_READY);
+  if (hurryRow) hurryRow.hidden = !(hurryReady && mo.moods.gamer && !mo.moods.zen);
   document.getElementById("mood-stats").checked = mo.moods.stats;
   document.getElementById("mood-zen").checked = mo.moods.zen;
   document.getElementById("mood-zen-keep").checked = mo.moods.zenKeepAutopilot;
@@ -709,6 +712,11 @@ if (document.getElementById("moods")) {
       renderMoods(r && r.note);
     });
   renderMoods();
+  const hurry = document.getElementById("gamer-hurry");
+  if (hurry) {
+    api.runtime.sendMessage({ cmd: "moods-hurry-up-get" }).then(st => { hurry.checked = !!(st && st.on); }).catch(() => {});
+    hurry.addEventListener("change", () => api.runtime.sendMessage({ cmd: "moods-hurry-up-set", on: hurry.checked }));
+  }
 }
 
 /* Focus ratings and session export (local only). */
