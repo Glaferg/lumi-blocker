@@ -4,6 +4,7 @@
  *   node tools/run-module-tests.js blocking
  *   node tools/run-module-tests.js breaks
  *   node tools/run-module-tests.js moods
+ *   node tools/run-module-tests.js overlay
  *   node tools/run-module-tests.js smoke
  */
 "use strict";
@@ -16,6 +17,7 @@ const SETS = {
   blocking: ["tests/watch_logic.test.js", "tests/maybe_similar.test.js", "tests/soft_cover.test.js", "tests/bg_boundary.test.js"],
   breaks: ["tests/autopilot.test.js", "tests/autopilot_glue.test.js", "tests/break_now.test.js"],
   moods: ["tests/moods.test.js", "tests/gamer_corner.test.js", "tests/ready.test.js", "tests/bg_boundary.test.js"],
+  overlay: ["tests/gamer_overlay.test.js", "tests/bg_boundary.test.js", "tests/bg_modules.test.js"],
   smoke: ["tests/bg_bus.test.js", "tests/bg_boundary.test.js", "tests/watch_logic.test.js", "tests/checkin_audit.test.js", "tests/api_exports.test.js"]
 };
 
